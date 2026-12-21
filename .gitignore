@@ -20,3 +20,6 @@ venv/
 # OS
 .DS_Store
 Thumbs.db
+
+# Dữ liệu Olist (tải từ Kaggle, không đưa lên repo)
+data/
