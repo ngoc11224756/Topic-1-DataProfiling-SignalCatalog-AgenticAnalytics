@@ -9,8 +9,13 @@ description = "Topic 1: Data Profiling, Signal Catalog, and Agentic Analytics"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "pandas>=2.0.0",
-    "numpy>=1.24.0",
+    "pyspark>=4.0,<4.1",
+    "numpy>=1.26,<2.4",    # pyspark.ml cần
+    "matplotlib>=3.8",
+    "kagglehub>=1.0",
+    "jupyterlab>=4.1",
+    "ipykernel>=6.29",
+    "ipywidgets>=8.1",     # thanh tiến trình khi tải dữ liệu
 ]
 
 [project.optional-dependencies]
