@@ -2,6 +2,13 @@
 
 Dự án xây dựng **Customer Signal Catalog** và **Agent NL→SQL có cơ chế từ chối & hỏi lại làm rõ** trên bộ dữ liệu **Olist Brazilian E-Commerce** (9 bảng quan hệ, có cài sẵn $N$ lỗi dữ liệu).
 
+## Thành viên nhóm
+
+- Phạm Thị Hồng Ngọc
+- Hoàng Minh Diệp
+- Nguyễn Văn Quốc
+- Trần Thanh Long
+
 ## Cấu trúc Repo
 
 ```text
