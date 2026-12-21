@@ -1,0 +1,21 @@
+customer_unique_id,as_of_date,customer_state,customer_city,recency_days,frequency_orders,monetary_total,avg_order_value,avg_review_score,late_delivery_rate,favorite_category,cancel_rate,customer_tenure_days,total_orders_all_statuses,is_cold_start_no_delivered,rfm_segment
+f10f4af2c01fdf887cdfb02287a334e3,2018-08-31,SP,araraquara,45,1,25.77,25.77,4.0,0.0,bed_bath_table,0.0,45,1,false,Recent_Active
+286981bcb37cb55d725d9f2c3bf72c2a,2018-08-31,SP,sao paulo,438,1,22.75,22.75,5.0,0.0,furniture_decor,0.0,438,1,false,At_Risk_Hibernating
+322c79bc3dc8374b09c634fcc4e338bd,2018-08-31,BA,saubara,348,1,228.6,228.6,4.0,0.0,housewares,0.0,348,1,false,At_Risk_Hibernating
+02d5f0b469260397c2d2582db813c2d0,2018-08-31,GO,planaltina,280,1,68.02,68.02,4.0,1.0,sports_leisure,0.0,280,1,false,Needs_Attention
+76f09e6506ae37412933a2461b0d0f89,2018-08-31,PR,curitiba,338,1,39.5,39.5,5.0,0.0,toys,0.0,338,1,false,At_Risk_Hibernating
+b39c32137a1b9528b7c707b53980a1cd,2018-08-31,RJ,rio de janeiro,,0,0.0,,,,no_delivered_orders,0.0,238,1,true,No_Completed_Order
+11448fa88b67ee65c13f9b6935c09cfa,2018-08-31,MG,itabirito,141,1,69.18,69.18,1.0,0.0,health_beauty,0.0,141,1,false,Recent_Active
+28adbfbaf0b9c5e5a0555a8c853a7534,2018-08-31,SP,campinas,381,1,83.69,83.69,4.0,0.0,baby,0.0,381,1,false,At_Risk_Hibernating
+47e4b6a17e68bed08968a9ab2be216e5,2018-08-31,SP,sao paulo,280,1,190.44,190.44,1.0,0.0,home_construction,0.0,280,1,false,Needs_Attention
+fa9b32b63c7dc7157575ce3966c02077,2018-08-31,SP,parapua,13,1,83.45,83.45,4.0,0.0,furniture_decor,0.0,13,1,false,Recent_Active
+5aaf237a53b94f01b6043dd1ec7b0339,2018-08-31,MG,luisburgo,364,1,125.21,125.21,5.0,0.0,small_appliances,0.0,364,1,false,At_Risk_Hibernating
+3b150431cdcee93b5712d0787a17a1f6,2018-08-31,PR,araucaria,157,1,146.78,146.78,5.0,0.0,construction_tools_construction,0.0,157,1,false,Needs_Attention
+d81fac45dcc1bb423e54f946e9b91518,2018-08-31,RS,viamao,211,1,66.01,66.01,4.0,0.0,health_beauty,0.0,211,1,false,Needs_Attention
+233e5d96500f59984c19ecc4b6883ed6,2018-08-31,PE,jaboatao dos guararapes,120,1,218.96,218.96,1.0,0.0,cool_stuff,0.0,120,1,false,Recent_High_Value
+ba00776da416ac411a72c9ab6747c8b4,2018-08-31,SP,mogi das cruzes,194,1,51.35,51.35,1.0,0.0,baby,0.0,194,1,false,Needs_Attention
+43354d04c6fb13b9b7b62d4d9025c6ec,2018-08-31,GO,rio verde,70,1,30.7,30.7,3.0,0.0,telephony,0.0,70,1,false,Recent_Active
+940ff936326b39542022f3a448c4bdcb,2018-08-31,SP,sao paulo,85,1,78.78,78.78,4.0,0.0,small_appliances,0.0,85,1,false,Recent_Active
+40122235f51e359cc585c558ab783646,2018-08-31,SP,sao paulo,469,1,218.63,218.63,5.0,0.0,cool_stuff,0.0,469,1,false,At_Risk_Hibernating
+129be06872afc8a36cc1ddbc4cb04600,2018-08-31,SP,sao paulo,157,1,310.44,310.44,5.0,0.0,toys,0.0,157,1,false,Needs_Attention
+64929594bd76164a7565e3db2d9a53e5,2018-08-31,SP,sao paulo,179,1,554.32,554.32,4.0,0.0,health_beauty,0.0,179,1,false,Needs_Attention

@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 360" width="1160" height="360">
+  <defs>
+    <style>
+      .title { font: 700 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #0f172a; }
+      .sub { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #475569; }
+      .hdr { font: 700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #ffffff; }
+      .hdr-sub { font: 500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #e2e8f0; }
+      .body { font: 400 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #1e293b; }
+      .out-lbl { font: 700 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #14532d; }
+      .out-txt { font: 500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #166534; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <rect width="1160" height="360" rx="14" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="30" y="34" class="title">Lộ trình Tổng thể 6 Tuần — Chủ đề 1 (M1 → M5)</text>
+  <text x="30" y="52" class="sub">Dữ liệu Olist (9 file CSV, cài sẵn N lỗi) → Customer Signal Catalog → DQ Suite → Agent NL→SQL có từ chối &amp; hỏi lại</text>
+
+  <!-- Card 1: Tuần 1 -->
+  <rect x="28" y="72" width="202" height="262" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <path d="M 28 82 Q 28 72 38 72 L 220 72 Q 230 72 230 82 L 230 120 L 28 120 Z" fill="#2563eb"/>
+  <text x="42" y="94" class="hdr">TUẦN 1 — M1</text>
+  <text x="42" y="111" class="hdr-sub">Hiểu dữ liệu &amp; Săn N lỗi</text>
+  <text x="40" y="142" class="body">• Vẽ ERD &amp; Grain 9 bảng</text>
+  <text x="40" y="162" class="body">• Profiling Null (cột ~99%)</text>
+  <text x="40" y="182" class="body">• Phân phối &amp; giá trị phi lý</text>
+  <text x="40" y="202" class="body">• Check khóa ngoại (FK)</text>
+  <text x="40" y="222" class="body">• Phân tích Time Drift</text>
+  <text x="40" y="242" class="body">• Xếp hạng lỗi P0 / P1 / P2</text>
+  <rect x="38" y="262" width="182" height="60" rx="7" fill="#dcfce7" stroke="#86efac"/>
+  <text x="48" y="280" class="out-lbl">ĐẦU RA M1</text>
+  <text x="48" y="296" class="out-txt">01_data_profiling.ipynb</text>
+  <text x="48" y="311" class="out-txt">docs/m1_issues_log.md</text>
+
+  <!-- Arrow 1->2 -->
+  <line x1="232" y1="200" x2="251" y2="200" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Card 2: Tuần 2 -->
+  <rect x="255" y="72" width="202" height="262" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <path d="M 255 82 Q 255 72 265 72 L 447 72 Q 457 72 457 82 L 457 120 L 255 120 Z" fill="#4f46e5"/>
+  <text x="269" y="94" class="hdr">TUẦN 2 — M2</text>
+  <text x="269" y="111" class="hdr-sub">Policy &amp; Signal Catalog</text>
+  <text x="267" y="142" class="body">• Chốt Action cho từng lỗi:</text>
+  <text x="275" y="159" class="body">Drop / Clean / Flag+Caveat</text>
+  <text x="267" y="181" class="body">• Định nghĩa 8–10 Signals</text>
+  <text x="275" y="198" class="body">(RFM, AOV, Late, Cancel...)</text>
+  <text x="267" y="220" class="body">• Check No Future Leakage</text>
+  <text x="267" y="240" class="body">• Check Cold-start (khách mới)</text>
+  <rect x="265" y="262" width="182" height="60" rx="7" fill="#dcfce7" stroke="#86efac"/>
+  <text x="275" y="280" class="out-lbl">ĐẦU RA M2</text>
+  <text x="275" y="296" class="out-txt">docs/m2_signal_catalog.md</text>
+  <text x="275" y="311" class="out-txt">src/signals/ (SQL/Code)</text>
+
+  <!-- Arrow 2->3 -->
+  <line x1="459" y1="200" x2="478" y2="200" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Card 3: Tuần 3 -->
+  <rect x="482" y="72" width="202" height="262" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <path d="M 482 82 Q 482 72 492 72 L 674 72 Q 684 72 684 82 L 684 120 L 482 120 Z" fill="#0d9488"/>
+  <text x="496" y="94" class="hdr">TUẦN 3 — M3</text>
+  <text x="496" y="111" class="hdr-sub">Clean Layer &amp; DQ Suite</text>
+  <text x="494" y="142" class="body">• Tạo Clean Layer + gắn cờ</text>
+  <text x="494" y="162" class="body">• Materialize Signal Table</text>
+  <text x="494" y="182" class="body">• Viết DQ check tự động:</text>
+  <text x="502" y="199" class="body">Null, FK, z-score, IQR, Drift</text>
+  <text x="494" y="220" class="body">• Giải thích ngưỡng chọn</text>
+  <text x="494" y="240" class="body">• Nháp Data Dictionary (M4)</text>
+  <rect x="492" y="262" width="182" height="60" rx="7" fill="#dcfce7" stroke="#86efac"/>
+  <text x="502" y="280" class="out-lbl">ĐẦU RA M3</text>
+  <text x="502" y="296" class="out-txt">src/dq/ (PASS/FAIL Suite)</text>
+  <text x="502" y="311" class="out-txt">Clean + Signal Layer</text>
+
+  <!-- Arrow 3->4 -->
+  <line x1="686" y1="200" x2="705" y2="200" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Card 4: Tuần 4-5 -->
+  <rect x="709" y="72" width="202" height="262" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <path d="M 709 82 Q 709 72 719 72 L 901 72 Q 911 72 911 82 L 911 120 L 709 120 Z" fill="#7c3aed"/>
+  <text x="723" y="94" class="hdr">TUẦN 4–5 — M4</text>
+  <text x="723" y="111" class="hdr-sub">Retrieval &amp; Agent NL→SQL</text>
+  <text x="721" y="142" class="body">• Hoàn thiện Data Dictionary</text>
+  <text x="721" y="162" class="body">• 20 câu hỏi + SQL chuẩn</text>
+  <text x="721" y="182" class="body">• Lớp Retrieval (đo recall@k)</text>
+  <text x="721" y="202" class="body">• Agent NL→SQL + Caveat</text>
+  <text x="721" y="222" class="body">• Hành vi Từ chối (Refusal)</text>
+  <text x="721" y="242" class="body">• Hỏi lại khi mơ hồ (Clarify)</text>
+  <rect x="719" y="262" width="182" height="60" rx="7" fill="#dcfce7" stroke="#86efac"/>
+  <text x="729" y="280" class="out-lbl">ĐẦU RA M4</text>
+  <text x="729" y="296" class="out-txt">docs/m4_data_dictionary.md</text>
+  <text x="729" y="311" class="out-txt">src/agent/ + Test Set</text>
+
+  <!-- Arrow 4->5 -->
+  <line x1="913" y1="200" x2="932" y2="200" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Card 5: Tuần 6 -->
+  <rect x="936" y="72" width="196" height="262" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <path d="M 936 82 Q 936 72 946 72 L 1122 72 Q 1132 72 1132 82 L 1132 120 L 936 120 Z" fill="#059669"/>
+  <text x="950" y="94" class="hdr">TUẦN 6 — M5</text>
+  <text x="950" y="111" class="hdr-sub">UAT, Báo cáo &amp; Demo</text>
+  <text x="948" y="142" class="body">• Chấm Golden Set (≥80%)</text>
+  <text x="948" y="162" class="body">• Error Analysis câu sai</text>
+  <text x="948" y="182" class="body">• Báo cáo tổng kết 2 trang</text>
+  <text x="948" y="202" class="body">• Đề xuất Decision &amp;</text>
+  <text x="956" y="218" class="body">Outcome Schema</text>
+  <text x="948" y="240" class="body">• Nêu rõ Hạn chế &amp; Demo</text>
+  <rect x="946" y="262" width="176" height="60" rx="7" fill="#dcfce7" stroke="#86efac"/>
+  <text x="956" y="280" class="out-lbl">ĐẦU RA M5</text>
+  <text x="956" y="296" class="out-txt">docs/m5_final_report.md</text>
+  <text x="956" y="311" class="out-txt">Demo Live 10 phút</text>
+</svg>

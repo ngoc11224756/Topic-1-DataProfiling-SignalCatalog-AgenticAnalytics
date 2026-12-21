@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Local raw & processed full datasets (keep sample_data/ tracked in Git)
+data/
+*.duckdb
+*.duckdb.wal
+*.sqlite
+*.db
+
+# Secrets & OS
+.env
+.DS_Store
