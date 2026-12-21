@@ -1,0 +1,73 @@
+﻿id,key,table,column,check,severity,detail,affected,pct
+D001,order_reviews|review_comment_title|null_values,order_reviews,review_comment_title,null_values,high,"87,656 null (88.34%)",87656.0,88.342
+D002,order_reviews|review_comment_message|null_values,order_reviews,review_comment_message,null_values,high,"58,247 null (58.70%)",58247.0,58.703
+D003,order_items|freight_value|drift_numeric,order_items,freight_value,drift_numeric,high,PSI = 0.327 giữa kỳ 1 và kỳ 4,,
+D004,order_reviews|review_comment_title|drift_null,order_reviews,review_comment_title,drift_null,high,tỷ lệ null đổi từ 99.98% (kỳ 1) sang 62.06% (kỳ 4),,
+D005,geolocation||duplicate_rows,geolocation,,duplicate_rows,medium,"261,831 dòng trùng hoàn toàn",261831.0,26.179
+D006,geolocation|geolocation_city|inconsistent_values,geolocation,geolocation_city,inconsistent_values,medium,"2054 nhóm giá trị chỉ khác hoa/thường, dấu, khoảng trắng hoặc ký tự phân cách. Ví dụ: itaberai | itaberaí; nova brasilandia d'oeste | nova brasilândia d'oeste | nova brasilandia d oeste; sao jorge d'oeste | são jorge d'oeste",73919.0,7.391
+D007,orders|order_approved_at vs order_delivered_carrier_date|time_order,orders,order_approved_at vs order_delivered_carrier_date,time_order,medium,"đa số dòng có order_approved_at trước order_delivered_carrier_date, nhưng 1,359 dòng ngược chiều",1359.0,1.392
+D008,sellers|seller_city|inconsistent_values,sellers,seller_city,inconsistent_values,medium,"6 nhóm giá trị chỉ khác hoa/thường, dấu, khoảng trắng hoặc ký tự phân cách. Ví dụ: ferraz de vasconcelos | ferraz de  vasconcelos; santa barbara d'oeste | santa barbara d´oeste | santa barbara d oeste; rio de janeiro \rio de janeiro | rio de janeiro / rio de janeiro",9.0,0.291
+D009,products|product_category_name|fk_orphan,products,product_category_name,fk_orphan,medium,13 dòng có giá trị không có trong product_category_name_translation.product_category_name,13.0,0.04
+D010,customers|customer_city|inconsistent_values,customers,customer_city,inconsistent_values,medium,"6 nhóm giá trị chỉ khác hoa/thường, dấu, khoảng trắng hoặc ký tự phân cách. Ví dụ: santa barbara d'oeste | santa barbara d oeste; arraial d'ajuda | arraial d ajuda; palmeira d'oeste | palmeira d oeste",11.0,0.011
+D011,order_items|shipping_limit_date|isolated_dates,order_items,shipping_limit_date,isolated_dates,medium,"ngày nằm cô lập, cách xa thân chính của chuỗi: 2016-09 (4), 2020-02 (2), 2020-04 (2)",8.0,0.007
+D012,order_reviews|review_comment_message|padded_string,order_reviews,review_comment_message,padded_string,low,"8,120 giá trị có khoảng trắng đầu/cuối",8120.0,8.184
+D013,orders|order_delivered_customer_date|null_values,orders,order_delivered_customer_date,null_values,low,"2,965 null (2.98%)",2965.0,2.982
+D014,order_reviews|review_comment_title|padded_string,order_reviews,review_comment_title,padded_string,low,"1,998 giá trị có khoảng trắng đầu/cuối",1998.0,2.014
+D015,products|product_category_name|null_values,products,product_category_name,null_values,low,610 null (1.85%),610.0,1.851
+D016,products|product_description_lenght|null_values,products,product_description_lenght,null_values,low,610 null (1.85%),610.0,1.851
+D017,products|product_name_lenght|null_values,products,product_name_lenght,null_values,low,610 null (1.85%),610.0,1.851
+D018,products|product_photos_qty|null_values,products,product_photos_qty,null_values,low,610 null (1.85%),610.0,1.851
+D019,orders|order_delivered_carrier_date|null_values,orders,order_delivered_carrier_date,null_values,low,"1,783 null (1.79%)",1783.0,1.793
+D020,order_items|freight_value|outlier_iqr,order_items,freight_value,outlier_iqr,low,"1,860 giá trị ngoài [2.617, 85.24] (3×IQR, thang log)",1860.0,1.651
+D021,order_reviews|review_id|near_unique_key,order_reviews,review_id,near_unique_key,low,gần như duy nhất nhưng 814 dòng lặp giá trị; nếu là khoá thì khoá đang bị lặp,814.0,0.82
+D022,orders|order_id|parent_without_child,orders,order_id,parent_without_child,low,775 khoá không xuất hiện trong order_items.order_id,775.0,0.779
+D023,orders|order_id|parent_without_child,orders,order_id,parent_without_child,low,768 khoá không xuất hiện trong order_reviews.order_id,768.0,0.772
+D024,order_reviews|order_id|near_unique_key,order_reviews,order_id,near_unique_key,low,gần như duy nhất nhưng 551 dòng lặp giá trị; nếu là khoá thì khoá đang bị lặp,551.0,0.555
+D025,orders|order_delivered_carrier_date vs order_estimated_delivery_date|time_order,orders,order_delivered_carrier_date vs order_estimated_delivery_date,time_order,low,"đa số dòng có order_delivered_carrier_date trước order_estimated_delivery_date, nhưng 473 dòng ngược chiều",473.0,0.484
+D026,sellers|seller_state|rare_category,sellers,seller_state,rare_category,low,"7 giá trị chiếm dưới 0.1% dòng: RO (2), SE (2), PI (1), AM (1), PA (1)",9.0,0.291
+D027,customers|customer_zip_code_prefix|ref_orphan,customers,customer_zip_code_prefix,ref_orphan,low,"278 dòng có giá trị không có trong geolocation.geolocation_zip_code_prefix (liên kết suy ra từ giá trị, cần xác nhận)",278.0,0.28
+D028,sellers|seller_zip_code_prefix|ref_orphan,sellers,seller_zip_code_prefix,ref_orphan,low,"7 dòng có giá trị không có trong geolocation.geolocation_zip_code_prefix (liên kết suy ra từ giá trị, cần xác nhận)",7.0,0.226
+D029,orders|order_delivered_customer_date|isolated_dates,orders,order_delivered_customer_date,isolated_dates,low,"ngày nằm cô lập, cách xa thân chính của chuỗi: 2016-10 (208)",208.0,0.209
+D030,order_payments|payment_installments|rare_category,order_payments,payment_installments,rare_category,low,"13 giá trị chiếm dưới 0.1% dòng: 15 (74), 18 (27), 11 (23), 24 (18), 20 (17)",210.0,0.202
+D031,customers|customer_state|rare_category,customers,customer_state,rare_category,low,"3 giá trị chiếm dưới 0.1% dòng: AC (81), AP (68), RR (46)",195.0,0.196
+D032,order_reviews|review_creation_date|isolated_dates,order_reviews,review_creation_date,isolated_dates,low,"ngày nằm cô lập, cách xa thân chính của chuỗi: 2016-10 (179)",179.0,0.18
+D033,orders|order_estimated_delivery_date|isolated_dates,orders,order_estimated_delivery_date,isolated_dates,low,"ngày nằm cô lập, cách xa thân chính của chuỗi: 2016-09 (1), 2016-10 (6), 2016-11 (171)",178.0,0.179
+D034,orders|order_purchase_timestamp vs order_delivered_carrier_date|time_order,orders,order_purchase_timestamp vs order_delivered_carrier_date,time_order,low,"đa số dòng có order_purchase_timestamp trước order_delivered_carrier_date, nhưng 166 dòng ngược chiều",166.0,0.17
+D035,orders|order_approved_at|null_values,orders,order_approved_at,null_values,low,160 null (0.16%),160.0,0.161
+D036,order_reviews|review_answer_timestamp|isolated_dates,order_reviews,review_answer_timestamp,isolated_dates,low,"ngày nằm cô lập, cách xa thân chính của chuỗi: 2016-10 (151)",151.0,0.152
+D037,geolocation|geolocation_state|rare_category,geolocation,geolocation_state,rare_category,low,"2 giá trị chiếm dưới 0.1% dòng: AP (853), RR (646)",1499.0,0.15
+D038,products|product_photos_qty|rare_category,products,product_photos_qty,rare_category,low,"7 giá trị chiếm dưới 0.1% dòng: 13 (9), 15 (8), 17 (7), 14 (5), 18 (2)",33.0,0.102
+D039,customers|customer_city|ref_orphan,customers,customer_city,ref_orphan,low,"66 dòng có giá trị không có trong geolocation.geolocation_city (liên kết suy ra từ giá trị, cần xác nhận)",66.0,0.066
+D040,orders|order_approved_at vs order_delivered_customer_date|time_order,orders,order_approved_at vs order_delivered_customer_date,time_order,low,"đa số dòng có order_approved_at trước order_delivered_customer_date, nhưng 61 dòng ngược chiều",61.0,0.063
+D041,orders|order_delivered_carrier_date vs order_delivered_customer_date|time_order,orders,order_delivered_carrier_date vs order_delivered_customer_date,time_order,low,"đa số dòng có order_delivered_carrier_date trước order_delivered_customer_date, nhưng 23 dòng ngược chiều",23.0,0.024
+D042,order_reviews|review_comment_message|hidden_missing,order_reviews,review_comment_message,hidden_missing,low,"16 ô có nội dung nhưng thực chất là thiếu (rỗng, N/A, null, -, ...)",16.0,0.016
+D043,orders|order_approved_at vs order_estimated_delivery_date|time_order,orders,order_approved_at vs order_estimated_delivery_date,time_order,low,"đa số dòng có order_approved_at trước order_estimated_delivery_date, nhưng 12 dòng ngược chiều",12.0,0.012
+D044,orders|order_status|rare_category,orders,order_status,rare_category,low,"2 giá trị chiếm dưới 0.1% dòng: created (5), approved (2)",7.0,0.007
+D045,products|product_height_cm|null_values,products,product_height_cm,null_values,low,2 null (0.01%),2.0,0.006
+D046,products|product_length_cm|null_values,products,product_length_cm,null_values,low,2 null (0.01%),2.0,0.006
+D047,products|product_weight_g|null_values,products,product_weight_g,null_values,low,2 null (0.01%),2.0,0.006
+D048,products|product_width_cm|null_values,products,product_width_cm,null_values,low,2 null (0.01%),2.0,0.006
+D049,order_reviews|review_comment_title|hidden_missing,order_reviews,review_comment_title,hidden_missing,low,"4 ô có nội dung nhưng thực chất là thiếu (rỗng, N/A, null, -, ...)",4.0,0.004
+D050,orders|order_purchase_timestamp|isolated_dates,orders,order_purchase_timestamp,isolated_dates,low,"ngày nằm cô lập, cách xa thân chính của chuỗi: 2016-09 (4)",4.0,0.004
+D051,order_payments|payment_type|rare_category,order_payments,payment_type,rare_category,low,1 giá trị chiếm dưới 0.1% dòng: not_defined (3),3.0,0.003
+D052,orders|order_approved_at|isolated_dates,orders,order_approved_at,isolated_dates,low,"ngày nằm cô lập, cách xa thân chính của chuỗi: 2016-09 (1)",1.0,0.001
+D053,orders|order_id|parent_without_child,orders,order_id,parent_without_child,low,1 khoá không xuất hiện trong order_payments.order_id,1.0,0.001
+D054,geolocation|geolocation_city|padded_string,geolocation,geolocation_city,padded_string,low,1 giá trị có khoảng trắng đầu/cuối,1.0,0.0
+D055,geolocation||no_key,geolocation,,no_key,low,không tìm được khoá đơn hoặc khoá ghép hai cột,,
+D056,"products|product_category_name, product_name_lenght, product_description_lenght, product_photos_qty|null_cooccur",products,"product_category_name, product_name_lenght, product_description_lenght, product_photos_qty",null_cooccur,info,"4 cột thiếu ở gần như cùng các dòng (610 dòng), có thể cùng một nguyên nhân",610.0,1.851
+D057,orders|order_estimated_delivery_date|partial_months,orders,order_estimated_delivery_date,partial_months,info,"tháng thưa sát đầu/cuối chuỗi (khởi đầu hoặc cắt dữ liệu): 2016-12 (148), 2017-01 (3), 2017-02 (316), 2018-10 (62), 2018-11 (1)",530.0,0.533
+D058,order_items|shipping_limit_date|partial_months,order_items,shipping_limit_date,partial_months,info,"tháng thưa sát đầu/cuối chuỗi (khởi đầu hoặc cắt dữ liệu): 2016-10 (365), 2016-12 (1), 2018-09 (99)",465.0,0.413
+D059,orders|order_delivered_customer_date|partial_months,orders,order_delivered_customer_date,partial_months,info,"tháng thưa sát đầu/cuối chuỗi (khởi đầu hoặc cắt dữ liệu): 2016-11 (60), 2016-12 (4), 2017-01 (283), 2018-09 (56), 2018-10 (3)",406.0,0.408
+D060,order_reviews|review_answer_timestamp|partial_months,order_reviews,review_answer_timestamp,partial_months,info,"tháng thưa sát đầu/cuối chuỗi (khởi đầu hoặc cắt dữ liệu): 2016-11 (110), 2016-12 (50), 2017-01 (198), 2018-10 (36)",394.0,0.397
+D061,order_reviews|review_creation_date|partial_months,order_reviews,review_creation_date,partial_months,info,"tháng thưa sát đầu/cuối chuỗi (khởi đầu hoặc cắt dữ liệu): 2016-11 (101), 2016-12 (45), 2017-01 (239)",385.0,0.388
+D062,orders|order_purchase_timestamp|partial_months,orders,order_purchase_timestamp,partial_months,info,"tháng thưa sát đầu/cuối chuỗi (khởi đầu hoặc cắt dữ liệu): 2016-10 (324), 2016-12 (1), 2018-09 (16), 2018-10 (4)",345.0,0.347
+D063,order_items|freight_value|zero_values,order_items,freight_value,zero_values,info,383 giá trị bằng 0 (kiểm tra có hợp lệ không),383.0,0.34
+D064,orders|order_approved_at|partial_months,orders,order_approved_at,partial_months,info,"tháng thưa sát đầu/cuối chuỗi (khởi đầu hoặc cắt dữ liệu): 2016-10 (320), 2016-12 (1), 2018-09 (1)",322.0,0.324
+D065,orders|order_delivered_carrier_date|partial_months,orders,order_delivered_carrier_date,partial_months,info,"tháng thưa sát đầu/cuối chuỗi (khởi đầu hoặc cắt dữ liệu): 2016-10 (247), 2016-11 (32), 2016-12 (2), 2018-09 (3)",284.0,0.286
+D066,order_payments|payment_value|outlier_iqr,order_payments,payment_value,outlier_iqr,info,"211 giá trị ngoài [1.16, 4623] (3×IQR, thang log)",211.0,0.203
+D067,products|product_description_lenght|outlier_iqr,products,product_description_lenght,outlier_iqr,info,"6 giá trị ngoài [13.51, 2.28e+04] (3×IQR, thang log)",6.0,0.019
+D068,products|product_weight_g|outlier_iqr,products,product_weight_g,outlier_iqr,info,"4 giá trị ngoài [0.1949, 4.789e+05] (3×IQR, thang log)",4.0,0.012
+D069,products|product_weight_g|zero_values,products,product_weight_g,zero_values,info,4 giá trị bằng 0 (kiểm tra có hợp lệ không),4.0,0.012
+D070,order_payments|payment_value|zero_values,order_payments,payment_value,zero_values,info,9 giá trị bằng 0 (kiểm tra có hợp lệ không),9.0,0.009
+D071,"products|product_weight_g, product_length_cm, product_height_cm, product_width_cm|null_cooccur",products,"product_weight_g, product_length_cm, product_height_cm, product_width_cm",null_cooccur,info,"4 cột thiếu ở gần như cùng các dòng (2 dòng), có thể cùng một nguyên nhân",2.0,0.006
+D072,order_items|price|outlier_iqr,order_items,price,outlier_iqr,info,"3 giá trị ngoài [0.1149, 4984] (3×IQR, thang log)",3.0,0.003
