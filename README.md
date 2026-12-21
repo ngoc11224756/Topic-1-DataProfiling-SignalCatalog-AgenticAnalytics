@@ -5,6 +5,13 @@
 **Thời lượng:** 6 tuần
 **Dataset:** **Olist Brazilian E-Commerce** (Kaggle, CC BY-NC-SA 4.0)
 
+## Thành viên nhóm
+
+- Phạm Thị Hồng Ngọc
+- Hoàng Minh Diệp
+- Nguyễn Văn Quốc
+- Trần Thanh Long
+
 ---
 
 ## Cấu trúc thư mục
