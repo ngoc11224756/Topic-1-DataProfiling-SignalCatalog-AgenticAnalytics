@@ -1,0 +1,165 @@
+﻿bang,zip_code_prefix,city,state,so_dong
+customers,70686,brasilia,DF,15
+customers,72005,brasilia,DF,13
+customers,71919,brasilia,DF,10
+customers,73255,brasilia,DF,7
+customers,72300,brasilia,DF,6
+customers,71884,brasilia,DF,5
+customers,72002,brasilia,DF,5
+customers,73369,brasilia,DF,5
+customers,73401,brasilia,DF,5
+customers,71676,brasilia,DF,4
+customers,72280,brasilia,DF,4
+customers,72583,brasilia,DF,4
+customers,72595,brasilia,DF,4
+customers,72596,brasilia,DF,4
+customers,29949,sao mateus,ES,3
+customers,41098,salvador,BA,3
+customers,65137,maioba,MA,3
+customers,71551,brasilia,DF,3
+customers,71574,brasilia,DF,3
+customers,71810,brasilia,DF,3
+customers,71995,brasilia,DF,3
+customers,72017,brasilia,DF,3
+customers,72465,brasilia,DF,3
+customers,72536,brasilia,DF,3
+customers,72821,luziania,GO,3
+customers,08980,nossa senhora do remedio,SP,2
+customers,25919,mage,RJ,2
+customers,28160,santo eduardo,RJ,2
+customers,28655,monnerat,RJ,2
+customers,29196,aracruz,ES,2
+customers,61906,maracanau,CE,2
+customers,70324,brasilia,DF,2
+customers,70701,brasilia,DF,2
+customers,70716,brasilia,DF,2
+customers,71591,brasilia,DF,2
+customers,71996,brasilia,DF,2
+customers,72023,brasilia,DF,2
+customers,72238,brasilia,DF,2
+customers,72242,brasilia,DF,2
+customers,72268,brasilia,DF,2
+customers,72587,brasilia,DF,2
+customers,73081,brasilia,DF,2
+customers,73082,brasilia,DF,2
+customers,73402,brasilia,DF,2
+customers,75784,domiciano ribeiro,GO,2
+customers,78554,sinop,MT,2
+customers,85118,palmeirinha,PR,2
+customers,02140,sao paulo,SP,1
+customers,06930,cipo-guacu,SP,1
+customers,07412,aruja,SP,1
+customers,07430,aruja,SP,1
+customers,07729,caieiras,SP,1
+customers,07784,cajamar,SP,1
+customers,08342,sao paulo,SP,1
+customers,11547,cubatao,SP,1
+customers,12332,jacarei,SP,1
+customers,12770,pinheiros,SP,1
+customers,13307,itu,SP,1
+customers,17390,sao sebastiao da serra,SP,1
+customers,19740,bora,SP,1
+customers,25840,bemposta,RJ,1
+customers,27980,corrego do ouro,RJ,1
+customers,28120,ibitioca,RJ,1
+customers,28388,bom jesus do querendo,RJ,1
+customers,28530,sao sebastiao do paraiba,RJ,1
+customers,28575,jaguarembe,RJ,1
+customers,28617,nova friburgo,RJ,1
+customers,29718,angelo frechiani,ES,1
+customers,35104,sao vitor,MG,1
+customers,35242,cuite velho,MG,1
+customers,35408,glaura,MG,1
+customers,36248,conceicao do formoso,MG,1
+customers,36596,estevao de araujo,MG,1
+customers,36857,pinhotiba,MG,1
+customers,36956,sao francisco do humaita,MG,1
+customers,37005,varginha,MG,1
+customers,38627,palmital de minas,MG,1
+customers,38710,major porto,MG,1
+customers,39103,guinda,MG,1
+customers,41347,salvador,BA,1
+customers,42716,lauro de freitas,BA,1
+customers,42843,jaua,BA,1
+customers,43870,jacuipe,BA,1
+customers,44135,humildes,BA,1
+customers,48504,aribice,BA,1
+customers,49870,itabi,SE,1
+customers,55027,caruaru,PE,1
+customers,55863,siriji,PE,1
+customers,56327,petrolina,PE,1
+customers,56485,tacaratu,PE,1
+customers,57254,luziapolis,AL,1
+customers,58286,pitanga de estrada,PB,1
+customers,58734,passagem,PB,1
+customers,59299,poco de pedra,RN,1
+customers,59547,pedra preta,RN,1
+customers,62625,missi,CE,1
+customers,62898,dourado,CE,1
+customers,64047,teresina,PI,1
+customers,64095,teresina,PI,1
+customers,64605,picos,PI,1
+customers,65830,sambaiba,MA,1
+customers,67105,ananindeua,PA,1
+customers,68511,maraba,PA,1
+customers,68629,paragominas,PA,1
+customers,70316,brasilia,DF,1
+customers,70333,brasilia,DF,1
+customers,70702,brasilia,DF,1
+customers,71208,brasilia,DF,1
+customers,71261,brasilia,DF,1
+customers,71539,brasilia,DF,1
+customers,71590,brasilia,DF,1
+customers,71593,brasilia,DF,1
+customers,71698,brasilia,DF,1
+customers,71905,brasilia,DF,1
+customers,71953,brasilia,DF,1
+customers,71971,brasilia,DF,1
+customers,71975,brasilia,DF,1
+customers,71976,brasilia,DF,1
+customers,71993,brasilia,DF,1
+customers,72237,brasilia,DF,1
+customers,72243,brasilia,DF,1
+customers,72338,brasilia,DF,1
+customers,72341,brasilia,DF,1
+customers,72427,brasilia,DF,1
+customers,72440,brasilia,DF,1
+customers,72455,brasilia,DF,1
+customers,72457,brasilia,DF,1
+customers,72535,brasilia,DF,1
+customers,72549,brasilia,DF,1
+customers,72760,brasilia,DF,1
+customers,72863,novo gama,GO,1
+customers,72867,novo gama,GO,1
+customers,72904,santo antonio do descoberto,GO,1
+customers,73088,brasilia,DF,1
+customers,73090,brasilia,DF,1
+customers,73091,brasilia,DF,1
+customers,73093,brasilia,DF,1
+customers,73272,brasilia,DF,1
+customers,73310,brasilia,DF,1
+customers,73391,brasilia,DF,1
+customers,75257,senador canedo,GO,1
+customers,76897,jaru,RO,1
+customers,76968,cacoal,RO,1
+customers,77404,gurupi,TO,1
+customers,83210,paranagua,PR,1
+customers,83843,doce grande,PR,1
+customers,84623,santana,PR,1
+customers,85894,sao clemente,PR,1
+customers,85958,perola independente,PR,1
+customers,86135,santa margarida,PR,1
+customers,86996,sao miguel do cambui,PR,1
+customers,87323,alto sao joao,PR,1
+customers,87511,umuarama,PR,1
+customers,93602,estancia velha,RS,1
+customers,94370,ipiranga,RS,1
+customers,95572,mampituba,RS,1
+customers,95853,polo petroquimico de triunfo,RS,1
+sellers,02285,sao paulo,SP,1
+sellers,07412,aruja,SP,1
+sellers,37708,pocos de caldas,MG,1
+sellers,71551,brasilia,DF,1
+sellers,72580,brasilia,DF,1
+sellers,82040,curitiba,PR,1
+sellers,91901,porto alegre,RS,1
