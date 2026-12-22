@@ -9,6 +9,7 @@ build/
 venv/
 .pytest_cache/
 .ruff_cache/
+.vscode/
 
 # Jupyter
 .ipynb_checkpoints/
