@@ -1,0 +1,86 @@
+issue_id,analysis_id,table,column,check,severity,verdict,detail,affected,pct,action,dimension,priority
+EDA-KEY-01-001,EDA-KEY-01,geolocation,,duplicate_rows,medium,lỗi thật,"261,831 dòng trùng hoàn toàn",261831.0,26.179,,Duy nhất,P0
+EDA-NUL-01-002,EDA-NUL-01,order_reviews,review_comment_title,null_values,high,đặc thù tự nhiên,"87,660 null (88.35%)",87660.0,88.346,,Đầy đủ,P0
+EDA-NUL-01-003,EDA-NUL-01,order_reviews,review_comment_message,null_values,high,đặc thù tự nhiên,"58,263 null (58.72%)",58263.0,58.719,,Đầy đủ,P0
+EDA-TIM-02-004,EDA-TIM-02,orders,"order_approved_at, order_delivered_carrier_date",time_order,medium,lỗi thật,"1,359 dòng có order_delivered_carrier_date sớm hơn order_approved_at",1359.0,1.367,"gắn cờ has_timestamp_anomaly, không xoá",Nhất quán,P0
+EDA-DRF-01-005,EDA-DRF-01,order_items,freight_value,numeric_drift,high,cần xác nhận,PSI lớn nhất so với kỳ 1 = 0.381,,,,Nhất quán,P0
+EDA-DRF-01-006,EDA-DRF-01,order_reviews,review_comment_title,null_drift,high,đặc thù tự nhiên,tỷ lệ null theo kỳ: 100% → 100% → 91% → 62%,,,,Đầy đủ,P0
+EDA-OLI-01-007,EDA-OLI-01,order_items,"price, freight_value",join_fanout,high,lỗi thật,nối order_items với order_payments làm tiền hàng tăng 4.6%,,,gộp bảng con về mức đơn trước khi nối,Nhất quán,P0
+EDA-DIS-03-008,EDA-DIS-03,geolocation,geolocation_city,inconsistent_values,medium,cần xác nhận,"2054 nhóm chỉ khác dấu/hoa thường/phân cách, ví dụ: 4º centenario | 4o. centenario; abadiania | abadiânia; abaete | abaeté",73919.0,7.391,,Nhất quán,P1
+EDA-OLI-04-009,EDA-OLI-04,customers,customer_unique_id,repeat_customer_id,medium,đặc thù tự nhiên,"3,345 customer_id thừa so với khách thật; 847 cặp đơn cách nhau <= 10 phút",3345.0,3.364,gom bằng customer_unique_id; gắn cờ is_same_day_split / is_true_repeat_order,Duy nhất,P1
+EDA-OLI-03-010,EDA-OLI-03,order_reviews,review_id,duplicate_review_id,medium,lỗi thật,"814 dòng lặp review_id, 551 dòng lặp order_id",814.0,0.82,"khoá là (review_id, order_id); điểm theo đơn lấy đánh giá mới nhất",Duy nhất,P1
+EDA-OLI-01-011,EDA-OLI-01,orders,order_id,orders_without_items,medium,đặc thù tự nhiên,"775 đơn không có dòng hàng: {'unavailable': 603, 'canceled': 164, 'created': 5, 'invoiced': 2, 'shipped': 1}",775.0,0.779,loại khỏi doanh thu (đơn huỷ/không có hàng),Đầy đủ,P1
+EDA-TIM-01-012,EDA-TIM-01,orders,order_estimated_delivery_date,sparse_month,medium,đặc thù tự nhiên,"8 tháng thưa, 0 tháng trống; ổn định 2017-03 → 2018-09; 5 tháng thưa sát rìa (bị cắt)",708.0,0.712,chỉ phân tích xu hướng trong cửa sổ ổn định,Độ phủ thời gian,P1
+EDA-TIM-01-013,EDA-TIM-01,orders,order_delivered_customer_date,sparse_month,medium,đặc thù tự nhiên,"6 tháng thưa, 0 tháng trống; ổn định 2017-02 → 2018-08; 5 tháng thưa sát rìa (bị cắt)",614.0,0.636,chỉ phân tích xu hướng trong cửa sổ ổn định,Độ phủ thời gian,P1
+EDA-TIM-01-014,EDA-TIM-01,order_reviews,review_creation_date,sparse_month,medium,đặc thù tự nhiên,"4 tháng thưa, 0 tháng trống; ổn định 2017-02 → 2018-08; 3 tháng thưa sát rìa (bị cắt)",564.0,0.568,chỉ phân tích xu hướng trong cửa sổ ổn định,Độ phủ thời gian,P1
+EDA-TIM-01-015,EDA-TIM-01,order_reviews,review_answer_timestamp,sparse_month,medium,đặc thù tự nhiên,"5 tháng thưa, 0 tháng trống; ổn định 2017-02 → 2018-09; 4 tháng thưa sát rìa (bị cắt)",545.0,0.549,chỉ phân tích xu hướng trong cửa sổ ổn định,Độ phủ thời gian,P1
+EDA-TIM-01-016,EDA-TIM-01,order_items,shipping_limit_date,sparse_month,medium,đặc thù tự nhiên,"6 tháng thưa, 18 tháng trống; ổn định 2017-01 → 2018-08; 4 tháng thưa sát rìa (bị cắt)",473.0,0.42,chỉ phân tích xu hướng trong cửa sổ ổn định,Độ phủ thời gian,P1
+EDA-TIM-02-017,EDA-TIM-02,orders,"order_delivered_carrier_date, order_estimated_delivery_date",time_order,medium,lỗi thật,473 dòng có order_estimated_delivery_date sớm hơn order_delivered_carrier_date,473.0,0.476,"gắn cờ has_timestamp_anomaly, không xoá",Nhất quán,P1
+EDA-TIM-01-018,EDA-TIM-01,orders,order_purchase_timestamp,sparse_month,medium,đặc thù tự nhiên,"5 tháng thưa, 1 tháng trống; ổn định 2017-01 → 2018-08; 4 tháng thưa sát rìa (bị cắt)",349.0,0.351,chỉ phân tích xu hướng trong cửa sổ ổn định,Độ phủ thời gian,P1
+EDA-TIM-01-019,EDA-TIM-01,orders,order_approved_at,sparse_month,medium,đặc thù tự nhiên,"4 tháng thưa, 1 tháng trống; ổn định 2017-01 → 2018-08; 3 tháng thưa sát rìa (bị cắt)",323.0,0.325,chỉ phân tích xu hướng trong cửa sổ ổn định,Độ phủ thời gian,P1
+EDA-TIM-01-020,EDA-TIM-01,orders,order_delivered_carrier_date,sparse_month,medium,đặc thù tự nhiên,"4 tháng thưa, 0 tháng trống; ổn định 2017-01 → 2018-08; 4 tháng thưa sát rìa (bị cắt)",284.0,0.291,chỉ phân tích xu hướng trong cửa sổ ổn định,Độ phủ thời gian,P1
+EDA-OLI-01-021,EDA-OLI-01,order_payments,payment_value,payment_vs_items,medium,cần xác nhận,249 đơn lệch > 1 BRL (380 đơn lệch > 1 xu),249.0,0.252,cờ data_caveat; xem notebook 02,Nhất quán,P1
+EDA-TIM-02-022,EDA-TIM-02,orders,"order_purchase_timestamp, order_delivered_carrier_date",time_order,medium,lỗi thật,166 dòng có order_delivered_carrier_date sớm hơn order_purchase_timestamp,166.0,0.167,"gắn cờ has_timestamp_anomaly, không xoá",Nhất quán,P1
+EDA-OLI-03-023,EDA-OLI-03,order_reviews,review_creation_date,review_before_purchase,low,lỗi thật,74 đánh giá tạo trước lúc mua,74.0,0.075,"gắn cờ, không xoá",Nhất quán,P1
+EDA-TIM-02-024,EDA-TIM-02,orders,"order_approved_at, order_delivered_customer_date",time_order,medium,lỗi thật,61 dòng có order_delivered_customer_date sớm hơn order_approved_at,61.0,0.061,"gắn cờ has_timestamp_anomaly, không xoá",Nhất quán,P1
+EDA-OLI-05-025,EDA-OLI-05,geolocation,"geolocation_lat, geolocation_lng",outside_country,medium,lỗi thật,42 toạ độ ngoài hộp bao Brazil,42.0,0.004,"loại khỏi bản đồ, giữ để nối zip",Hợp lệ,P1
+EDA-TIM-02-026,EDA-TIM-02,orders,"order_delivered_carrier_date, order_delivered_customer_date",time_order,medium,lỗi thật,23 dòng có order_delivered_customer_date sớm hơn order_delivered_carrier_date,23.0,0.023,"gắn cờ has_timestamp_anomaly, không xoá",Nhất quán,P1
+EDA-OLI-06-027,EDA-OLI-06,orders,order_status,edge_no_delivered,medium,đặc thù tự nhiên,"tháng cuối không có đơn delivered: 2018-09, 2018-10 (20 đơn)",20.0,0.02,không tính tỷ lệ giao/huỷ cho các tháng này,Độ phủ thời gian,P1
+EDA-OLI-02-028,EDA-OLI-02,orders,order_status,status_date_conflict,medium,lỗi thật,14 delivered nhưng thiếu ngày duyệt,14.0,0.014,gắn cờ has_timestamp_anomaly,Nhất quán,P1
+EDA-REL-01-029,EDA-REL-01,products,product_category_name,orphan_reference,low,lỗi thật,13 dòng (2 giá trị) không có trong product_category_name_translation.product_category_name,13.0,0.039,dùng LEFT JOIN,Nhất quán,P1
+EDA-TIM-02-030,EDA-TIM-02,orders,"order_approved_at, order_estimated_delivery_date",time_order,low,lỗi thật,12 dòng có order_estimated_delivery_date sớm hơn order_approved_at,12.0,0.012,"gắn cờ has_timestamp_anomaly, không xoá",Nhất quán,P1
+EDA-DIS-03-031,EDA-DIS-03,customers,customer_city,inconsistent_values,medium,cần xác nhận,"6 nhóm chỉ khác dấu/hoa thường/phân cách, ví dụ: arraial d'ajuda | arraial d ajuda; dias d'avila | dias d avila; estrela d oeste | estrela d'oeste",11.0,0.011,,Nhất quán,P1
+EDA-DIS-03-032,EDA-DIS-03,sellers,seller_city,inconsistent_values,medium,cần xác nhận,"6 nhóm chỉ khác dấu/hoa thường/phân cách, ví dụ: ferraz de vasconcelos | ferraz de  vasconcelos; rio de janeiro / rio de janeiro | rio de janeiro \rio de janeiro; santa barbara d'oeste | santa barbara d´oeste | santa barbara d oeste",9.0,0.291,,Nhất quán,P1
+EDA-OLI-02-033,EDA-OLI-02,orders,order_status,status_date_conflict,medium,lỗi thật,8 delivered nhưng thiếu ngày giao cho khách,8.0,0.008,gắn cờ has_timestamp_anomaly,Nhất quán,P1
+EDA-OLI-02-034,EDA-OLI-02,orders,order_status,status_date_conflict,medium,lỗi thật,6 canceled nhưng có ngày giao cho khách,6.0,0.006,gắn cờ has_timestamp_anomaly,Nhất quán,P1
+EDA-OLI-05-035,EDA-OLI-05,products,product_weight_g,zero_weight,low,lỗi thật,4 sản phẩm nặng 0 g,4.0,0.012,coi là thiếu khi tính cước,Hợp lệ,P1
+EDA-OLI-02-036,EDA-OLI-02,orders,order_status,status_date_conflict,low,lỗi thật,2 delivered nhưng thiếu ngày giao vận chuyển,2.0,0.002,gắn cờ has_timestamp_anomaly,Nhất quán,P1
+EDA-TYP-01-037,EDA-TYP-01,order_reviews,review_comment_message,padded_string,low,cần xác nhận,"8,120 giá trị có khoảng trắng đầu/cuối",8120.0,8.184,,Hợp lệ,P2
+EDA-OLI-01-038,EDA-OLI-01,order_items,order_item_id,quantity_split_rows,info,đặc thù tự nhiên,"7,088 nhóm (đơn, sản phẩm, người bán) tách thành nhiều dòng theo số lượng; 7,088 nhóm lặp cùng phí ship",7088.0,,số lượng = số dòng; cộng phí ship theo đơn,Nhất quán,P2
+EDA-NUL-01-039,EDA-NUL-01,orders,order_delivered_customer_date,null_values,low,cần xác nhận,"2,965 null (2.98%)",2965.0,2.982,,Đầy đủ,P2
+EDA-OLI-01-040,EDA-OLI-01,order_payments,payment_sequential,multiple_payments,info,đặc thù tự nhiên,"2,961 đơn có nhiều lượt thanh toán",2961.0,2.85,không phải trùng lặp,Nhất quán,P2
+EDA-TYP-01-041,EDA-TYP-01,order_reviews,review_comment_title,padded_string,low,cần xác nhận,"1,998 giá trị có khoảng trắng đầu/cuối",1998.0,2.014,,Hợp lệ,P2
+EDA-DIS-01-042,EDA-DIS-01,order_items,freight_value,outlier_iqr,low,cần xác nhận,"1,860 giá trị ngoài 3×IQR (thang log)",1860.0,1.651,,Hợp lệ,P2
+EDA-NUL-01-043,EDA-NUL-01,orders,order_delivered_carrier_date,null_values,low,cần xác nhận,"1,783 null (1.79%)",1783.0,1.793,,Đầy đủ,P2
+EDA-DIS-02-044,EDA-DIS-02,geolocation,geolocation_state,rare_category,low,cần xác nhận,"2 giá trị < 0.1%: AP, RR",1499.0,0.15,,Hợp lệ,P2
+EDA-KEY-01-045,EDA-KEY-01,order_reviews,review_id,near_unique_key,low,cần xác nhận,gần duy nhất nhưng 814 dòng lặp,814.0,0.82,,Duy nhất,P2
+EDA-OLI-03-046,EDA-OLI-03,order_reviews,review_id,shared_review_id,info,đặc thù tự nhiên,"789 review_id dùng chung, 789 cùng khách",789.0,,gắn cờ has_shared_review_id (đơn tách giỏ),Nhất quán,P2
+EDA-REL-02-047,EDA-REL-02,orders,order_id,orders_without_reviews,low,đặc thù tự nhiên,768 dòng của orders không có dòng nào ở order_reviews,768.0,0.772,dùng LEFT JOIN,Đầy đủ,P2
+EDA-NUL-01-048,EDA-NUL-01,products,product_category_name,null_values,low,cần xác nhận,610 null (1.85%),610.0,1.851,,Đầy đủ,P2
+EDA-NUL-01-049,EDA-NUL-01,products,product_name_lenght,null_values,low,cần xác nhận,610 null (1.85%),610.0,1.851,,Đầy đủ,P2
+EDA-NUL-01-050,EDA-NUL-01,products,product_description_lenght,null_values,low,cần xác nhận,610 null (1.85%),610.0,1.851,,Đầy đủ,P2
+EDA-NUL-01-051,EDA-NUL-01,products,product_photos_qty,null_values,low,cần xác nhận,610 null (1.85%),610.0,1.851,,Đầy đủ,P2
+EDA-NUL-01-052,EDA-NUL-01,products,"product_category_name, product_description_lenght, product_name_lenght, product_photos_qty",null_cooccur,info,cần xác nhận,4 cột thiếu ở gần như cùng 610 dòng (cùng nguyên nhân),610.0,1.851,,Đầy đủ,P2
+EDA-KEY-01-053,EDA-KEY-01,order_reviews,order_id,near_unique_key,low,cần xác nhận,gần duy nhất nhưng 551 dòng lặp,551.0,0.555,,Duy nhất,P2
+EDA-DIS-01-054,EDA-DIS-01,order_items,freight_value,zero_values,info,đặc thù tự nhiên,383 giá trị bằng 0,383.0,0.34,,Hợp lệ,P2
+EDA-OLI-05-055,EDA-OLI-05,order_items,freight_value,free_shipping,info,đặc thù tự nhiên,383 freight_value = 0 (miễn phí ship),383.0,0.34,"giữ nguyên, không coi là thiếu",Hợp lệ,P2
+EDA-DIS-02-056,EDA-DIS-02,order_payments,payment_sequential,rare_category,low,cần xác nhận,"23 giá trị < 0.1%: 7, 8, 9, 10, 11",340.0,0.327,,Hợp lệ,P2
+EDA-REL-01-057,EDA-REL-01,customers,customer_zip_code_prefix,orphan_reference,low,cần xác nhận,278 dòng (157 giá trị) không có trong geolocation.geolocation_zip_code_prefix,278.0,0.28,"giữ dòng, gắn cờ khi nối",Nhất quán,P2
+EDA-DIS-01-058,EDA-DIS-01,order_payments,payment_value,outlier_iqr,info,cần xác nhận,211 giá trị ngoài 3×IQR (thang log),211.0,0.203,,Hợp lệ,P2
+EDA-DIS-02-059,EDA-DIS-02,order_payments,payment_installments,rare_category,low,cần xác nhận,"13 giá trị < 0.1%: 15, 18, 11, 24, 20",210.0,0.202,,Hợp lệ,P2
+EDA-DIS-02-060,EDA-DIS-02,customers,customer_state,rare_category,low,cần xác nhận,"3 giá trị < 0.1%: AC, AP, RR",195.0,0.196,,Hợp lệ,P2
+EDA-NUL-01-061,EDA-NUL-01,orders,order_approved_at,null_values,low,cần xác nhận,160 null (0.16%),160.0,0.161,,Đầy đủ,P2
+EDA-DIS-02-062,EDA-DIS-02,products,product_photos_qty,rare_category,low,cần xác nhận,"7 giá trị < 0.1%: 13, 15, 17, 14, 18",33.0,0.102,,Hợp lệ,P2
+EDA-TYP-01-063,EDA-TYP-01,order_reviews,review_comment_message,hidden_missing,low,cần xác nhận,16 ô có nội dung nhưng thực chất là thiếu,16.0,0.016,,Đầy đủ,P2
+EDA-OLI-07-064,EDA-OLI-07,order_payments,"payment_type, payment_value, payment_installments",invalid_payment,low,cần xác nhận,"11 thanh toán not_defined, giá trị <= 0 hoặc 0 kỳ",11.0,0.011,loại khỏi phân tích thanh toán (0 có thể là voucher),Hợp lệ,P2
+EDA-DIS-01-065,EDA-DIS-01,order_payments,payment_value,zero_values,info,cần xác nhận,9 giá trị bằng 0,9.0,0.009,,Hợp lệ,P2
+EDA-DIS-02-066,EDA-DIS-02,sellers,seller_state,rare_category,low,cần xác nhận,"7 giá trị < 0.1%: RO, SE, AC, PI, PA",9.0,0.291,,Hợp lệ,P2
+EDA-DIS-02-067,EDA-DIS-02,orders,order_status,rare_category,low,cần xác nhận,"2 giá trị < 0.1%: created, approved",7.0,0.007,,Hợp lệ,P2
+EDA-REL-01-068,EDA-REL-01,sellers,seller_zip_code_prefix,orphan_reference,low,cần xác nhận,7 dòng (7 giá trị) không có trong geolocation.geolocation_zip_code_prefix,7.0,0.226,"giữ dòng, gắn cờ khi nối",Nhất quán,P2
+EDA-DIS-01-069,EDA-DIS-01,products,product_description_lenght,outlier_iqr,info,cần xác nhận,6 giá trị ngoài 3×IQR (thang log),6.0,0.019,,Hợp lệ,P2
+EDA-TYP-01-070,EDA-TYP-01,order_reviews,review_comment_title,hidden_missing,low,cần xác nhận,4 ô có nội dung nhưng thực chất là thiếu,4.0,0.004,,Đầy đủ,P2
+EDA-DIS-01-071,EDA-DIS-01,products,product_weight_g,outlier_iqr,info,cần xác nhận,4 giá trị ngoài 3×IQR (thang log),4.0,0.012,,Hợp lệ,P2
+EDA-DIS-01-072,EDA-DIS-01,products,product_weight_g,zero_values,info,cần xác nhận,4 giá trị bằng 0,4.0,0.012,,Hợp lệ,P2
+EDA-DIS-01-073,EDA-DIS-01,order_items,price,outlier_iqr,info,cần xác nhận,3 giá trị ngoài 3×IQR (thang log),3.0,0.003,,Hợp lệ,P2
+EDA-DIS-02-074,EDA-DIS-02,order_payments,payment_type,rare_category,low,cần xác nhận,1 giá trị < 0.1%: not_defined,3.0,0.003,,Hợp lệ,P2
+EDA-NUL-01-075,EDA-NUL-01,products,product_weight_g,null_values,low,cần xác nhận,2 null (0.01%),2.0,0.006,,Đầy đủ,P2
+EDA-NUL-01-076,EDA-NUL-01,products,product_length_cm,null_values,low,cần xác nhận,2 null (0.01%),2.0,0.006,,Đầy đủ,P2
+EDA-NUL-01-077,EDA-NUL-01,products,product_height_cm,null_values,low,cần xác nhận,2 null (0.01%),2.0,0.006,,Đầy đủ,P2
+EDA-NUL-01-078,EDA-NUL-01,products,product_width_cm,null_values,low,cần xác nhận,2 null (0.01%),2.0,0.006,,Đầy đủ,P2
+EDA-NUL-01-079,EDA-NUL-01,products,"product_height_cm, product_length_cm, product_weight_g, product_width_cm",null_cooccur,info,cần xác nhận,4 cột thiếu ở gần như cùng 2 dòng (cùng nguyên nhân),2.0,0.006,,Đầy đủ,P2
+EDA-TYP-01-080,EDA-TYP-01,geolocation,geolocation_city,padded_string,low,cần xác nhận,1 giá trị có khoảng trắng đầu/cuối,1.0,0.0,,Hợp lệ,P2
+EDA-REL-02-081,EDA-REL-02,orders,order_id,orders_without_payments,low,cần xác nhận,1 dòng của orders không có dòng nào ở order_payments,1.0,0.001,dùng LEFT JOIN,Đầy đủ,P2
+EDA-KEY-01-082,EDA-KEY-01,order_items,,no_key,low,cần xác nhận,không có khoá đơn hay khoá ghép hai cột,,,,Duy nhất,P2
+EDA-KEY-01-083,EDA-KEY-01,geolocation,,no_key,low,cần xác nhận,không có khoá đơn hay khoá ghép hai cột,,,,Duy nhất,P2
+EDA-OLI-06-084,EDA-OLI-06,orders,order_delivered_customer_date,operational_spike,info,đặc thù tự nhiên,"tháng trễ >= 2× trung vị: 2017-11, 2018-02, 2018-03",,,tách các tháng này khi so hiệu suất giao,Độ phủ thời gian,P2
+EDA-OLI-06-085,EDA-OLI-06,orders,order_purchase_timestamp,spike_days,info,đặc thù tự nhiên,"ngày đông đơn nhất: 2017-11-24 (1,176), 2017-11-25 (499), 2017-11-27 (403), 2017-11-26 (391), 2017-11-28 (380)",,,khuyến mại (Black Friday); không coi là ngoại lai,Độ phủ thời gian,P2

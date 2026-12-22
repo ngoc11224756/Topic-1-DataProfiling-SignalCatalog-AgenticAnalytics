@@ -1,0 +1,20 @@
+table,column,distinct,top5,rare_values,spelling_groups
+orders,order_status,8,"delivered (97.0%), shipped (1.1%), canceled (0.6%), unavailable (0.6%), invoiced (0.3%)",2,0
+customers,customer_city,4119,"sao paulo (15.6%), rio de janeiro (6.9%), belo horizonte (2.8%), brasilia (2.1%), curitiba (1.5%)",0,6
+customers,customer_state,27,"SP (42.0%), RJ (12.9%), MG (11.7%), RS (5.5%), PR (5.1%)",3,0
+order_payments,payment_sequential,29,"1 (95.6%), 2 (2.9%), 3 (0.6%), 4 (0.3%), 5 (0.2%)",23,0
+order_payments,payment_type,5,"credit_card (73.9%), boleto (19.0%), voucher (5.6%), debit_card (1.5%), not_defined (0.0%)",1,0
+order_payments,payment_installments,24,"1 (50.6%), 2 (11.9%), 3 (10.1%), 4 (6.8%), 10 (5.1%)",13,0
+order_reviews,review_score,5,"5 (57.8%), 4 (19.3%), 1 (11.5%), 3 (8.2%), 2 (3.2%)",0,0
+products,product_category_name,73,"cama_mesa_banho (9.4%), esporte_lazer (8.9%), moveis_decoracao (8.2%), beleza_saude (7.6%), utilidades_domesticas (7.2%)",0,0
+products,product_name_lenght,66,"60 (6.7%), 59 (6.3%), 58 (5.8%), 57 (5.3%), 55 (5.2%)",0,0
+products,product_description_lenght,2960,"404 (0.3%), 729 (0.3%), 651 (0.2%), 703 (0.2%), 236 (0.2%)",0,0
+products,product_photos_qty,19,"1 (51.0%), 2 (19.4%), 3 (11.9%), 4 (7.5%), 5 (4.6%)",7,0
+products,product_weight_g,2204,"200 (6.3%), 300 (4.7%), 150 (3.8%), 400 (3.7%), 100 (3.6%)",0,0
+products,product_length_cm,99,"16 (16.8%), 20 (8.5%), 30 (6.2%), 18 (4.6%), 25 (4.2%)",0,0
+products,product_height_cm,102,"10 (7.7%), 15 (6.1%), 20 (6.0%), 16 (4.8%), 11 (4.7%)",0,0
+products,product_width_cm,95,"11 (11.3%), 20 (9.3%), 16 (8.5%), 15 (7.3%), 30 (5.4%)",0,0
+sellers,seller_city,611,"sao paulo (22.4%), curitiba (4.1%), rio de janeiro (3.1%), belo horizonte (2.2%), ribeirao preto (1.7%)",0,6
+sellers,seller_state,23,"SP (59.7%), PR (11.3%), MG (7.9%), SC (6.1%), RJ (5.5%)",7,0
+geolocation,geolocation_city,8010,"sao paulo (13.6%), rio de janeiro (6.2%), belo horizonte (2.8%), são paulo (2.5%), curitiba (1.7%)",0,2054
+geolocation,geolocation_state,27,"SP (40.4%), MG (12.6%), RJ (12.1%), RS (6.2%), PR (5.8%)",2,0

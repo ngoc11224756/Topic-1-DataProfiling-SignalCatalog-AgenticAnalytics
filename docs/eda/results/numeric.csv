@@ -1,0 +1,10 @@
+table,column,mean,min,p01,q1,median,q3,p95,p99,max,skew,log_scale,outliers,negative,zero
+order_items,price,120.65,0.85,9.99,39.9,74.99,134.9,349.9,890.0,6735.0,7.92,True,3,0,0
+order_items,freight_value,19.99,0.0,4.4,13.08,16.26,21.15,45.12,84.38,409.68,5.64,True,1860,0,383
+order_payments,payment_value,154.1,0.0,6.71,56.79,100.0,171.79,437.26,1036.83,13664.08,9.25,True,211,0,9
+products,product_name_lenght,48.48,5.0,20.0,42.0,51.0,57.0,60.0,63.0,76.0,-0.9,False,0,0,0
+products,product_description_lenght,771.5,4.0,84.0,339.0,595.0,972.0,2063.0,3284.0,3992.0,1.96,True,6,0,0
+products,product_weight_g,2276.47,0.0,60.0,300.0,700.0,1900.0,10850.0,22450.0,40425.0,3.6,True,4,0,4
+products,product_length_cm,30.82,7.0,16.0,18.0,25.0,38.0,65.0,100.0,105.0,1.75,True,0,0,0
+products,product_height_cm,16.94,2.0,2.0,8.0,13.0,21.0,44.0,69.0,105.0,2.14,True,0,0,0
+products,product_width_cm,23.2,6.0,11.0,15.0,20.0,30.0,47.0,63.0,118.0,1.67,True,0,0,0

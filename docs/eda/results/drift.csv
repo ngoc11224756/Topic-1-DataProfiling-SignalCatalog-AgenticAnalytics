@@ -1,0 +1,10 @@
+table,column,kind,score
+order_items,freight_value,PSI,0.381
+order_reviews,review_comment_title,null_rate,0.379
+order_reviews,review_score,TVD,0.058
+order_reviews,review_comment_message,null_rate,0.033
+orders,order_status,TVD,0.024
+orders,order_delivered_customer_date,null_rate,0.023
+order_items,price,PSI,0.019
+orders,order_delivered_carrier_date,null_rate,0.019
+orders,order_approved_at,null_rate,0.003

@@ -1,0 +1,16 @@
+direction,child,parent,rows_missing,values_missing
+con → cha,orders.customer_id,customers.customer_id,0,0.0
+con → cha,order_items.order_id,orders.order_id,0,0.0
+con → cha,order_items.product_id,products.product_id,0,0.0
+con → cha,order_items.seller_id,sellers.seller_id,0,0.0
+con → cha,order_payments.order_id,orders.order_id,0,0.0
+con → cha,order_reviews.order_id,orders.order_id,0,0.0
+con → cha,products.product_category_name,product_category_name_translation.product_category_name,13,2.0
+con → cha,customers.customer_zip_code_prefix,geolocation.geolocation_zip_code_prefix,278,157.0
+con → cha,sellers.seller_zip_code_prefix,geolocation.geolocation_zip_code_prefix,7,7.0
+cha không có con,order_payments.order_id,orders.order_id,1,
+cha không có con,order_reviews.order_id,orders.order_id,768,
+cha không có con,orders.customer_id,customers.customer_id,0,
+cha không có con,order_items.product_id,products.product_id,0,
+cha không có con,order_items.seller_id,sellers.seller_id,0,
+cha không có con,order_items.order_id,orders.order_id,775,
