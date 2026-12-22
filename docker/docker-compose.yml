@@ -1,0 +1,83 @@
+services:
+  minio:
+    image: pgsty/silo:latest
+    container_name: olist_minio
+    env_file:
+      - ../.env
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+    command: server /data --console-address ":9001"
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || mc ready local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio-init:
+    image: pgsty/mc:latest
+    container_name: olist_minio_init
+    depends_on:
+      minio:
+        condition: service_healthy
+    env_file:
+      - ../.env
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\";
+      mc mb --ignore-existing local/\"$${MINIO_BUCKET:-olist-lake}\";
+      exit 0;
+      "
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: olist_dw
+    env_file:
+      - ../.env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-olist_analytics}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pyspark-etl:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.pyspark
+    container_name: olist_pyspark_etl
+    profiles: ["etl"]
+    depends_on:
+      minio:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    env_file:
+      - ../.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      MINIO_ENDPOINT: http://minio:9000
+    volumes:
+      - ../src:/app/src
+      - ../migrations:/app/migrations
+      - ../yoyo.ini:/app/yoyo.ini
+      - ../data:/app/data
+      - ../sample_data:/app/sample_data
+    entrypoint: ["python", "-m", "src.pipeline.run_all"]
+
+volumes:
+  pgdata:
+  minio_data:

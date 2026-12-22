@@ -18,19 +18,22 @@
 
 ```text
 .
-├── docs/           # Lưu trữ các tài liệu (đề bài, báo cáo, thiết kế, phân tích,...)
-│   └── topic-1-problem-statement.md
-├── notebooks/      # Lưu trữ các notebook EDA
-├── src/            # Lưu trữ các code core
-├── sample_data/    # Lưu trữ các data ví dụ
+├── docker/         # Docker Compose (MinIO, PostgreSQL, PySpark ETL)
+├── migrations/     # SQL migrations quản lý bằng yoyo-migrations
+├── docs/           # Tài liệu dự án (đề bài, báo cáo, hướng dẫn chạy pipeline)
+│   ├── topic-1-problem-statement.md
+│   └── PIPELINE_QUICKSTART.md
+├── notebooks/      # Các notebook EDA
+├── src/            # Code lõi (common, download_data, pipeline)
+├── sample_data/    # Dữ liệu mẫu gọn nhẹ để test nhanh
 ├── .env.example    # Mẫu cấu hình biến môi trường (không chứa mật khẩu thật)
 ├── pyproject.toml  # Nguồn quản lý dependency duy nhất (không dùng requirements.txt)
 └── README.md       # Mô tả repository
 ```
 
-## Cài đặt môi trường
+## Cài đặt môi trường & Chạy nhanh
 
-Yêu cầu **Python `>= 3.10`** (và **Docker Desktop** cho các bước chạy hạ tầng MinIO/PostgreSQL/PySpark ở nhánh pipeline). Toàn bộ thư viện được quản lý qua `pyproject.toml` (không dùng `requirements.txt`).
+Yêu cầu **Python `>= 3.10`** và **Docker Desktop**. Toàn bộ thư viện được quản lý qua `pyproject.toml` (không cần `requirements.txt`).
 
 ### 1. Tạo virtual environment & cài thư viện
 ```bash
@@ -65,6 +68,22 @@ ruff check .
 ruff format --check .
 pytest
 ```
+
+### 4. Khởi động hạ tầng & Chạy pipeline Bronze (PySpark → MinIO)
+```bash
+# Bật Object Storage (MinIO / pgsty/silo) và PostgreSQL (Serving DB cho Gold + DQ)
+docker compose --env-file .env -f docker/docker-compose.yml up -d minio minio-init postgres
+
+# Tải 9 file CSV Olist từ Kaggle về data/raw/
+# (Nếu máy bạn đã có sẵn 9 file CSV Olist, chỉ cần copy vào thư mục data/raw/ — không cần tải lại!)
+python -m src.download_data
+
+# Chạy PySpark ETL nạp dữ liệu thô (chuỗi nguyên bản) lên MinIO + chạy migration yoyo
+# (Hoặc trỏ trực tiếp tới thư mục CSV có sẵn bằng --input-dir <path>)
+docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --dataset-version kaggle_v1
+```
+
+> Xem hướng dẫn chi tiết (chế độ streaming, cách đọc dữ liệu Bronze từ MinIO bằng `pandas` hoặc `PySpark` để làm EDA, và quản lý migration `yoyo`) tại [docs/PIPELINE_QUICKSTART.md](docs/PIPELINE_QUICKSTART.md).
 
 ---
 
