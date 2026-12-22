@@ -1,49 +1,125 @@
-# PySpark + PostgreSQL Pipeline Quickstart (For Team & EDA)
+# Hướng Dẫn Chạy Pipeline PySpark + MinIO + PostgreSQL (Dành Cho Nhóm)
 
-## 1. Prerequisites
-- Docker Desktop
-- Python `>= 3.10` (for local notebooks / EDA)
+## 1. Kiến trúc tổng quan
 
-## 2. Start PostgreSQL & Apply Migrations (`yoyo`)
+```text
+Raw CSVs (data/raw/)
+   │  PySpark E+L (giữ nguyên chuỗi thô + cột truy vết)
+   ▼
+[ MinIO (dev) · S3 (prod) — Bucket: olist-lake ]
+ ├─ bronze/<dataset_version>/<table>/  ──► EDA (M1): tìm lỗi trên dữ liệu thô
+ │     │  PySpark T (ép kiểu, làm sạch, gắn cờ is_valid / data_caveat)
+ │     ▼
+ ├─ silver/<dataset_version>/<table>/  ──► DQ Suite (M3): kiểm tra pass/fail ──┐
+ │     │  PySpark T (tính 10 Customer Signals theo as_of_date)                 │
+ │     ▼                                                                       ▼
+ └─ gold/<dataset_version>/as_of=.../  ──► Load Gold ──► PostgreSQL (Docker, yoyo DDL)
+                                                          • gold.* (bảng sạch + signal)
+                                                          • dq.*   (kết quả DQ cho M4)
+                                                                  │
+                                                                  ▼ (tài khoản chỉ đọc agent_reader)
+                                                          Agent NL→SQL (M4)
+```
+
+### Nguyên tắc thiết kế chính
+- **Bronze giữ nguyên chuỗi thô (`StringType`):** Không tự động ép kiểu khi nạp CSV để tránh việc ngày/số bị lỗi trong bộ dữ liệu cài sẵn $N$ lỗi bị biến thành `NULL` âm thầm.
+- **Có 3 cột truy vết nguồn (lineage) ở Bronze:** `_source_file`, `_dataset_version`, `_ingested_at`.
+- **Phân phiên bản dữ liệu trên MinIO (`dataset_version`):** Khi nhận bộ dữ liệu đánh giá cài sẵn lỗi (ví dụ `eval_v1`), chỉ cần đổi `--dataset-version eval_v1` mà không ghi đè bản gốc `kaggle_v1`.
+- **PostgreSQL chỉ phục vụ tầng Gold + DQ:** Quản lý schema bằng **`yoyo-migrations`**, cấp quyền chỉ đọc (`agent_reader`) cho Agent M4.
+- **Không lưu mật khẩu trong Git:** Toàn bộ thông tin đăng nhập nằm trong file `.env` cục bộ (đã được `.gitignore` chặn).
+
+---
+
+## 2. Cài đặt môi trường Python (dùng `pyproject.toml`, không cần `requirements.txt`)
+- Yêu cầu: **Docker Desktop** và **Python `>= 3.10`**.
+- Tạo virtual environment và cài theo nhu cầu:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1   # macOS/Linux: source .venv/bin/activate
+
+# Cài đủ toàn bộ (ETL + EDA + Dev)
+pip install -e ".[etl,eda,dev]"
+
+# Hoặc chỉ cài phần cần thiết:
+# pip install -e ".[eda]"      # Thành viên chỉ làm EDA / notebook
+# pip install -e ".[etl]"      # Chạy PySpark ETL cục bộ
+```
+
+---
+
+## 3. Khởi động hạ tầng & Nạp tầng Bronze lên MinIO
+
+### Bước 1: Tạo file `.env` và điền thông tin đăng nhập cục bộ
 ```powershell
 Copy-Item .env.example .env
-docker compose -f docker/docker-compose.yml up -d postgres
 ```
+Mở `.env` và tự điền các biến trống: `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `POSTGRES_USER`, `POSTGRES_PASSWORD` (và `POSTGRES_AGENT_PASSWORD` nếu muốn bật mật khẩu cho tài khoản chỉ đọc).
 
-Apply schema migrations with **yoyo** (either via Python module or `yoyo` CLI):
+### Bước 2: Bật MinIO + PostgreSQL bằng Docker
 ```powershell
-python -m src.common.db
-# or directly with yoyo CLI:
-# yoyo apply --database postgresql+psycopg://olist_admin:olist_dev_password@localhost:5432/olist_analytics migrations
+docker compose -f docker/docker-compose.yml up -d minio minio-init postgres
 ```
+- **MinIO Console (xem file Parquet trên web):** `http://localhost:9001` (đăng nhập bằng tài khoản bạn đã điền trong `.env`)
+- **PostgreSQL:** `localhost:5432` / DB `olist_analytics`
 
-## 3. Download Olist CSVs & Run PySpark ETL
+### Bước 3: Tải 9 file CSV Olist từ Kaggle về `data/raw/`
 ```powershell
 python -m src.download_data
+```
 
-# Run PySpark Bronze -> Silver -> Gold + DQ inside Docker (works identically on Windows & macOS):
-docker compose -f docker/docker-compose.yml run --rm pyspark-etl --as-of 2018-08-31
+### Bước 4: Chạy PySpark ETL nạp Bronze lên MinIO (và chạy migration `yoyo`)
+```powershell
+# Chế độ batch: nạp toàn bộ 9 file CSV vào s3a://olist-lake/bronze/kaggle_v1/
+docker compose -f docker/docker-compose.yml run --rm pyspark-etl --dataset-version kaggle_v1
 
-# Or run a streaming micro-batch ingestion into raw.orders:
+# Chế độ streaming (mô phỏng micro-batch từ thư mục landing):
 docker compose -f docker/docker-compose.yml run --rm pyspark-etl --mode stream --stream-table orders --landing-dir data/lake/landing/orders
 ```
 
-## 4. Connect for EDA (Teammates)
-Use the read-only account (`agent_reader` / `agent_readonly_pw`) or admin account on `localhost:5432`, database `olist_analytics`:
+*(Chạy thử nhanh với dữ liệu mẫu `sample_data/` mà không cần tải Kaggle: thêm cờ `--sample --dataset-version sample_v1`.)*
 
-### From Python (`pandas` + `sqlalchemy`)
+---
+
+## 4. Cách thành viên đọc dữ liệu Bronze từ MinIO để làm EDA (M1)
+
+### Cách A — Đọc bằng `pandas` (đọc credential từ `.env`, không cần cài Java/Spark)
 ```python
+import os
 import pandas as pd
-from sqlalchemy import create_engine
+from dotenv import load_dotenv
 
-engine = create_engine("postgresql+psycopg://agent_reader:agent_readonly_pw@localhost:5432/olist_analytics")
+load_dotenv()
 
-# Raw dirty tables (for M1 EDA)
-orders_raw = pd.read_sql("SELECT * FROM raw.orders LIMIT 1000", engine)
+MINIO_OPTS = {
+    "key": os.environ["MINIO_ROOT_USER"],
+    "secret": os.environ["MINIO_ROOT_PASSWORD"],
+    "client_kwargs": {"endpoint_url": os.getenv("MINIO_ENDPOINT", "http://localhost:9000")},
+}
 
-# Clean + flagged tables (for M2/M3)
-orders_clean = pd.read_sql("SELECT * FROM silver.clean_orders WHERE is_valid_delivered_as_of", engine)
+orders = pd.read_parquet("s3://olist-lake/bronze/kaggle_v1/orders/", storage_options=MINIO_OPTS)
+items = pd.read_parquet("s3://olist-lake/bronze/kaggle_v1/order_items/", storage_options=MINIO_OPTS)
+print(orders.shape, orders.dtypes)
+```
 
-# Customer Signals (for M2/M4/M5)
-signals = pd.read_sql("SELECT * FROM gold.customer_signals", engine)
+### Cách B — Đọc bằng `PySpark`
+```python
+from src.common.config import get_settings
+from src.common.spark_pg import get_spark
+
+cfg = get_settings()
+spark = get_spark("m1-eda")
+
+orders_df = spark.read.parquet(cfg.lake_uri("bronze", "orders", dataset_version="kaggle_v1"))
+orders_df.show(5)
+```
+
+---
+
+## 5. Quản lý migration PostgreSQL bằng `yoyo`
+Toàn bộ DDL cho tầng `gold` và `dq` nằm trong thư mục `migrations/` và được theo dõi tự động bởi `yoyo`:
+
+```powershell
+# Tự đọc thông tin kết nối từ .env và chạy toàn bộ migration mới
+python -m src.common.db
 ```

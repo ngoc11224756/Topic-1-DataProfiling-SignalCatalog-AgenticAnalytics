@@ -18,30 +18,54 @@
 
 ```text
 .
-├── docs/           # Lưu trữ các tài liệu (đề bài, báo cáo, thiết kế, phân tích,...)
-│   └── topic-1-problem-statement.md
-├── notebooks/      # Lưu trữ các notebook EDA
-├── src/            # Lưu trữ các code core
-├── sample_data/    # Lưu trữ các data ví dụ
-├── pyproject.toml  # Khai báo cấu hình dự án và các dependency
+├── docker/         # Docker Compose (MinIO, PostgreSQL, PySpark ETL)
+├── migrations/     # SQL migrations quản lý bằng yoyo-migrations
+├── docs/           # Tài liệu dự án (đề bài, báo cáo, hướng dẫn chạy pipeline)
+│   ├── topic-1-problem-statement.md
+│   └── PIPELINE_QUICKSTART.md
+├── notebooks/      # Các notebook EDA
+├── src/            # Code lõi (common, download_data, pipeline)
+├── sample_data/    # Dữ liệu mẫu gọn nhẹ để test nhanh
+├── .env.example    # Mẫu cấu hình biến môi trường (không chứa mật khẩu thật)
+├── pyproject.toml  # Nguồn quản lý dependency duy nhất (không dùng requirements.txt)
 └── README.md       # Mô tả repository
 ```
 
-## Cài đặt môi trường
+## Cài đặt môi trường & Chạy nhanh
 
-Yêu cầu Python `>= 3.10`.
+Yêu cầu **Python `>= 3.10`** và **Docker Desktop**. Toàn bộ thư viện được quản lý qua `pyproject.toml` (không cần `requirements.txt`).
 
+### 1. Cài đặt Python & biến môi trường
 ```bash
 # Tạo và kích hoạt virtual environment
 python -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate          # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 
-# Cài đặt các dependency chính
-pip install -e .
+# Cài đặt trực tiếp từ pyproject.toml (chọn nhóm phù hợp nhu cầu)
+pip install -e ".[etl,eda,dev]"    # Đầy đủ (ETL + EDA + Dev)
+# pip install -e ".[eda]"          # Chỉ làm EDA / notebook (pandas, s3fs, matplotlib...)
+# pip install -e ".[dev]"          # Chỉ cài công cụ lint/test (ruff, pytest, pre-commit)
 
-# Hoặc cài đặt kèm các thư viện EDA và dev
-pip install -e ".[eda,dev]"
+# (Khuyến nghị) Bật pre-commit để tự kiểm tra format & chặn file lớn/secret trước khi commit
+pre-commit install
+
+# Tạo file .env cục bộ và tự điền mật khẩu MinIO / PostgreSQL (KHÔNG commit .env)
+cp .env.example .env               # Windows PowerShell: Copy-Item .env.example .env
 ```
+
+### 2. Khởi động hạ tầng & Chạy pipeline Bronze (PySpark → MinIO)
+```bash
+# Bật MinIO (Object Storage) và PostgreSQL (Serving DB cho Gold + DQ)
+docker compose -f docker/docker-compose.yml up -d minio minio-init postgres
+
+# Tải 9 file CSV Olist từ Kaggle về data/raw/
+python -m src.download_data
+
+# Chạy PySpark ETL nạp dữ liệu thô (chuỗi nguyên bản) lên MinIO + chạy migration yoyo
+docker compose -f docker/docker-compose.yml run --rm pyspark-etl --dataset-version kaggle_v1
+```
+
+> Xem hướng dẫn chi tiết (chế độ streaming, cách đọc dữ liệu Bronze từ MinIO bằng `pandas` hoặc `PySpark` để làm EDA, và quản lý migration `yoyo`) tại [docs/PIPELINE_QUICKSTART.md](docs/PIPELINE_QUICKSTART.md).
 
 ---
 
