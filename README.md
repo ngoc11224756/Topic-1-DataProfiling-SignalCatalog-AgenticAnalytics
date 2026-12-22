@@ -35,7 +35,7 @@
 
 Yêu cầu **Python `>= 3.10`** và **Docker Desktop**. Toàn bộ thư viện được quản lý qua `pyproject.toml` (không cần `requirements.txt`).
 
-### 1. Cài đặt Python & biến môi trường
+### 1. Tạo virtual environment & cài thư viện
 ```bash
 # Tạo và kích hoạt virtual environment
 python -m venv .venv
@@ -44,16 +44,32 @@ source .venv/bin/activate          # Windows PowerShell: .\.venv\Scripts\Activat
 # Cài đặt trực tiếp từ pyproject.toml (chọn nhóm phù hợp nhu cầu)
 pip install -e ".[etl,eda,dev]"    # Đầy đủ (ETL + EDA + Dev)
 # pip install -e ".[eda]"          # Chỉ làm EDA / notebook (pandas, s3fs, matplotlib...)
+# pip install -e ".[etl]"          # Chỉ cài nhóm ETL (pyspark, kagglehub)
 # pip install -e ".[dev]"          # Chỉ cài công cụ lint/test (ruff, pytest, pre-commit)
-
-# (Khuyến nghị) Bật pre-commit để tự kiểm tra format & chặn file lớn/secret trước khi commit
-pre-commit install
-
-# Tạo file .env cục bộ và tự điền mật khẩu MinIO / PostgreSQL (KHÔNG commit .env)
-cp .env.example .env               # Windows PowerShell: Copy-Item .env.example .env
 ```
 
-### 2. Khởi động hạ tầng & Chạy pipeline Bronze (PySpark → MinIO)
+### 2. Tạo file biến môi trường `.env`
+```bash
+cp .env.example .env               # Windows PowerShell: Copy-Item .env.example .env
+```
+Mở `.env` và tự điền các biến đang để trống:
+- `MINIO_ROOT_USER` và `MINIO_ROOT_PASSWORD` (**tối thiểu 8 ký tự**)
+- `POSTGRES_USER` và `POSTGRES_PASSWORD` (và `POSTGRES_AGENT_PASSWORD` nếu cần bật mật khẩu cho tài khoản chỉ đọc)
+
+> **Lưu ý:** Tuyệt đối **không commit `.env`** hoặc dữ liệu raw (`data/`, file `> 5MB`). CI và `.gitignore` đã cấu hình để chặn các file này.
+
+### 3. Bật pre-commit & kiểm tra code trước khi tạo PR
+```bash
+# Cài pre-commit hook (chỉ cần chạy 1 lần sau khi clone)
+pre-commit install
+
+# Chạy kiểm tra thủ công giống CI
+ruff check .
+ruff format --check .
+pytest
+```
+
+### 4. Khởi động hạ tầng & Chạy pipeline Bronze (PySpark → MinIO)
 ```bash
 # Bật Object Storage (MinIO / pgsty/silo) và PostgreSQL (Serving DB cho Gold + DQ)
 docker compose --env-file .env -f docker/docker-compose.yml up -d minio minio-init postgres
