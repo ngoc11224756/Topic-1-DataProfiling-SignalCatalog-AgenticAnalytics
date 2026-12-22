@@ -1,4 +1,4 @@
-"""Sinh docs/m1_issues.md từ sổ vấn đề của notebook 01 + 02.
+"""Sinh docs/m1/m1_issues.md từ sổ vấn đề của notebook 01 + 02.
 
 Chạy lại sau mỗi lần chạy notebook để danh sách văn bản luôn khớp dữ liệu:
     python scripts/build_m1_issues.py
@@ -9,10 +9,22 @@ from pathlib import Path
 import pandas as pd
 
 RES = Path("docs/eda/results")
-OUT = Path("docs/m1_issues.md")
+OUT = Path("docs/m1/m1_issues.md")
 RANK = {"P0": 0, "P1": 1, "P2": 2}
 # Vấn đề nhóm đã xác nhận ngoài notebook 02 (review PR, họp nhóm). Thêm dòng khi nhóm chốt thêm.
+# Khoá là tên kiểm tra, hoặc "kiểm tra@bảng" khi chỉ xác nhận một bảng.
+MEET = "họp nhóm 22/12 (Quốc)"
 CONFIRMED = {
+    "repeat_customer_id": MEET,
+    "duplicate_review_id": MEET + ": khách đánh giá lại là có thật, chỉ cần quy tắc chọn điểm",
+    "orders_without_items": MEET,
+    "sparse_month": MEET,
+    "edge_no_delivered": MEET,
+    "orphan_reference@products": MEET
+    + ": Silver bù bản dịch pc_gamer, portateis_cozinha_e_preparadores_de_alimentos",
+    "status_date_conflict": MEET
+    + ": delivered thiếu ngày duyệt đều mua 01–02/2017 (ghi thiếu theo đợt); canceled có ngày nhận phần lớn ở 10/2016",
+    "zero_weight": MEET + ": cùng danh mục, cùng kích thước, là cân nặng bị bỏ trống",
     "join_fanout": "review PR #6 (Diệp)",
     "time_order": "review PR #6 (Ngọc, Diệp: chỉ kiểm theo quy trình)",
     "payment_vs_items": "review PR #6 (Diệp: làm tròn xu); họp nhóm 22/12 (GMV chỉ price)",
@@ -24,6 +36,14 @@ CONFIRMED = {
     "review_on_undelivered": "review PR #6 (Long #5, chốt ở M2)",
     "leading_zero_code": "review PR #6 (Long #6)",
 }
+
+
+# Các loại kiểm tra nói cùng một chuyện, gộp thành một vấn đề
+MERGE = {"edge_no_delivered": "sparse_month"}
+
+
+def confirm_src(r):
+    return CONFIRMED.get(f"{r.check}@{r.table}") or CONFIRMED.get(r.check, "")
 
 
 def fmt_rows(g):
@@ -42,7 +62,7 @@ def where(g):
 
 def describe(g):
     d = g.detail.iloc[0] if len(g) == 1 else f"{len(g)} phát hiện; vd: {g.detail.iloc[0]}"
-    return f"`{g.check.iloc[0]}` · {d[:160]}"
+    return " + ".join(f"`{c}`" for c in g.check.unique()) + f" · {d[:160]}"
 
 
 def conclusion(g):
@@ -51,9 +71,7 @@ def conclusion(g):
 
 
 def confirmed_by(g):
-    src = (["notebook 02"] if g.n2_conclusion.notna().any() else []) + [
-        CONFIRMED.get(g.check.iloc[0], "")
-    ]
+    src = (["notebook 02"] if g.n2_conclusion.notna().any() else []) + list(dict.fromkeys(g.src))
     return "; ".join(x for x in src if x) or "chưa (nhận định của notebook 01)"
 
 
@@ -67,10 +85,12 @@ def to_md(df):
 
 def main():
     L = pd.read_csv(RES / "issues.csv")
-    keep = L.priority_final.isin(["P0", "P1"]) | L.n2_conclusion.notna() | L.check.isin(CONFIRMED)
+    L["src"] = [confirm_src(r) for r in L.itertuples()]
+    L["group"] = L.check.replace(MERGE)
+    keep = L.priority_final.isin(["P0", "P1"]) | L.n2_conclusion.notna() | (L.src != "")
     rest = L[~keep]
     rows = []
-    for (_, verdict, prio), g in L[keep].groupby(["check", "verdict_final", "priority_final"]):
+    for (_, verdict, prio), g in L[keep].groupby(["group", "verdict_final", "priority_final"]):
         g = g.sort_values("pct", ascending=False)
         rows.append(
             {
