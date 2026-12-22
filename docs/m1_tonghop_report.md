@@ -97,7 +97,7 @@ Không có khoá: một ZIP có nhiều dòng (trung vị 29). Phải gộp về
 
 | Tên | Định nghĩa |
 |---|---|
-| gmv | Tổng `price` các món của đơn, không gồm phí ship |
+| gmv | Tổng `price` các món của đơn, **không gồm phí ship** (nhóm đã chốt) |
 | delivery_days | Số ngày từ lúc đặt đến lúc khách nhận |
 | delay_days | Ngày nhận trừ ngày dự kiến (theo ngày); dương là trễ |
 | is_late | 1 nếu `delay_days` > 0 |
@@ -106,7 +106,7 @@ Không có khoá: một ZIP có nhiều dòng (trung vị 29). Phải gộp về
 
 Notebook 01 ghi **83 phát hiện** ([`issues.csv`](eda/results/issues.csv)), mỗi phát hiện có mô tả, độ nặng, nhận định, cách xử lý và tiêu chí chất lượng. Notebook 02 kiểm chứng các bất thường chính và ghi kết luận ngược vào sổ (cột `verdict_final`, `priority_final`, `n2_conclusion`). Nguyên tắc: **gắn cờ, không xoá**.
 
-**Cách xếp ưu tiên.** P0: lỗi thật có độ nặng cao hoặc ảnh hưởng ≥ 1% dòng. P1: độ nặng trung bình hoặc lỗi thật. P2: ghi nhận. **Đặc thù tự nhiên tối đa P1** (vẫn cần gắn cờ ở Silver nhưng không phải lỗi).
+**Cách xếp ưu tiên** (nhóm đã chốt). P0: lỗi thật có độ nặng cao hoặc ảnh hưởng ≥ 1% dòng. P1: độ nặng trung bình hoặc lỗi thật. P2: ghi nhận. **Đặc thù tự nhiên tối đa P1** (vẫn cần gắn cờ ở Silver nhưng không phải lỗi).
 
 | Nhận định cuối | P0 | P1 | P2 |
 |---|---|---|---|
@@ -158,13 +158,18 @@ Notebook 01 ghi **83 phát hiện** ([`issues.csv`](eda/results/issues.csv)), m�
 
 Quy tắc làm sạch tương ứng ở [`cleaning_rules.csv`](eda/results/cleaning_rules.csv) (có cột `issue_id`), là đầu vào cho tầng Silver.
 
-### 2.5 Hạn chế và việc cần nhóm chốt
+### 2.5 Hạn chế
 
 - Ngoại lai IQR và drift chỉ là tín hiệu; 40 phát hiện "cần xác nhận" đều ở P2 và đã có cách xử lý mặc định.
 - Phát hiện tên gần trùng không bắt được lỗi gõ (ví dụ `sao pualo`).
 - Tiền đang tính bằng `double`, đã làm tròn xu khi so, chưa chuyển decimal.
-- **Cần chốt cho M2:** tầng Gold lưu doanh thu là `gmv_items_only` (`price`) hay thêm `monetary_gross` (`price + freight`).
-- **Cần chốt:** đặc thù tự nhiên đang tối đa **P1** (theo đề xuất của Diệp); nếu nhóm muốn đưa về P2 như đề xuất của Ngọc thì chỉ cần đổi một dòng ở mục 07 của notebook 01.
+
+### 2.6 Quyết định đã chốt
+
+| Quyết định | Chốt | Ghi chú |
+|---|---|---|
+| Mức ưu tiên của đặc thù tự nhiên | Tối đa **P1** | Vẫn gắn cờ ở Silver; chỉ lỗi thật mới là P0 |
+| Doanh thu (GMV) | Tổng `order_items.price`, **không gồm phí ship** | Phí ship (`freight_value`) phân tích riêng; `payment_value` chỉ dùng cho phân tích thanh toán |
 
 ## 3. Trả lời câu hỏi tự kiểm tra
 
@@ -177,7 +182,7 @@ Quy tắc làm sạch tương ứng ở [`cleaning_rules.csv`](eda/results/clean
 | Người góp ý | Nhận xét | Đã xử lý |
 |---|---|---|
 | Long | Hỗ trợ cột `_corrupt_record` của Bronze mới; báo nhầm "không có khoá" ở `order_items`; bảng 2017/2018 bị nhân dòng | Long đã sửa trong commit `32e21b1` |
-| Ngọc, Diệp | P0 lẫn cả đặc thù tự nhiên | Chỉ lỗi thật mới là P0; đặc thù tự nhiên tối đa P1. P0 giảm 7 → 3 (sau kiểm chứng còn 2) |
+| Ngọc, Diệp | P0 lẫn cả đặc thù tự nhiên | Chỉ lỗi thật mới là P0; đặc thù tự nhiên tối đa P1 (nhóm đã chốt). P0 giảm 7 → 3 (sau kiểm chứng còn 2) |
 | Ngọc, Diệp | Sổ vấn đề chưa cập nhật theo notebook 02 | Notebook 02 ghi `verdict_final`, `priority_final`, `n2_conclusion` vào `issues.csv`; `cleaning_rules.csv` có `issue_id` |
 | Ngọc, Diệp | 473 đơn hẹn giao trước ngày giao vận chuyển, 12 đơn hẹn giao trước lúc duyệt bị xếp là lỗi | Thứ tự ngày chỉ kiểm theo quy trình khai báo (`TIME_FLOW`: mua → duyệt → giao vận chuyển → khách nhận); các đơn này là giao trễ |
 | Diệp | Giao trễ tính hai cách (timestamp so với ngày hẹn 00:00) | Mọi chỗ dùng `datediff(delivered, estimated) > 0`: 2017/2018 ra 3,50% / 7,73% |
@@ -185,5 +190,5 @@ Quy tắc làm sạch tương ứng ở [`cleaning_rules.csv`](eda/results/clean
 | Ngọc, Diệp | Đánh giá trước lúc mua phải so theo ngày | So theo ngày: 74 → 64 (notebook 01 và 02) |
 | Diệp | Tiền chưa làm tròn trước khi so | Làm tròn chênh lệch về xu: 380 → 303 đơn lệch > 1 xu |
 | Ngọc | Cột `action` còn trống; thiếu báo cáo văn bản | Mọi phát hiện đều có cách xử lý (mặc định theo loại kiểm tra); báo cáo này |
-| Ngọc | Doanh thu GMV chỉ `price` hay cả `price + freight` | Ghi ở mục 2.5, chờ nhóm chốt cho M2 |
+| Ngọc | Doanh thu GMV chỉ `price` hay cả `price + freight` | Nhóm đã chốt: chỉ `price`, không gồm phí ship (mục 2.6) |
 | (thêm) | Kiểm tra ngày nằm ngoài khung dữ liệu | EDA-TIM-03: bắt 4 dòng `shipping_limit_date` năm 2020 |
