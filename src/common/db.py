@@ -1,0 +1,138 @@
+"""PostgreSQL helpers: yoyo-migrations runner and DQ/pipeline audit logging."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from yoyo import get_backend, read_migrations
+
+from src.common.config import Settings, get_settings
+
+
+def get_connection(settings: Settings | None = None) -> psycopg.Connection[Any]:
+    cfg = settings or get_settings()
+    return psycopg.connect(cfg.psycopg_dsn)
+
+
+def yoyo_database_url(settings: Settings | None = None) -> str:
+    cfg = settings or get_settings()
+    if cfg.database_url:
+        return cfg.database_url
+    return (
+        f"postgresql+psycopg://{cfg.postgres_user}:{cfg.postgres_password}"
+        f"@{cfg.postgres_host}:{cfg.postgres_port}/{cfg.postgres_db}"
+    )
+
+
+def apply_migrations(
+    migrations_dir: Path | None = None,
+    settings: Settings | None = None,
+) -> list[str]:
+    """Apply pending SQL migrations in migrations/ using yoyo-migrations."""
+    cfg = settings or get_settings()
+    mig_dir = migrations_dir or cfg.migrations_dir
+
+    backend = get_backend(yoyo_database_url(cfg))
+    migrations = read_migrations(str(mig_dir))
+    with backend.lock():
+        to_apply = backend.to_apply(migrations)
+        applied_ids = [m.id for m in to_apply]
+        if applied_ids:
+            backend.apply_migrations(to_apply)
+    return applied_ids
+
+
+def start_pipeline_run(
+    run_id: str,
+    dataset_version: str,
+    ingest_mode: str,
+    as_of_date: str,
+    settings: Settings | None = None,
+) -> None:
+    cfg = settings or get_settings()
+    with get_connection(cfg) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO dq.pipeline_runs (
+                    run_id, dataset_version, ingest_mode, as_of_date, status
+                ) VALUES (%s, %s, %s, %s, 'RUNNING');
+                """,
+                (run_id, dataset_version, ingest_mode, as_of_date),
+            )
+        conn.commit()
+
+
+def finish_pipeline_run(
+    run_id: str,
+    status: str,
+    orders_count: int | None = None,
+    customers_count: int | None = None,
+    notes: str | None = None,
+    settings: Settings | None = None,
+) -> None:
+    cfg = settings or get_settings()
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    with get_connection(cfg) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE dq.pipeline_runs
+                SET finished_at = %s,
+                    status = %s,
+                    orders_count = %s,
+                    customers_count = %s,
+                    notes = %s
+                WHERE run_id = %s;
+                """,
+                (now_utc, status, orders_count, customers_count, notes, run_id),
+            )
+        conn.commit()
+
+
+def log_dq_check(
+    run_id: str,
+    rule_name: str,
+    target_table: str,
+    severity: str,
+    passed: bool,
+    failed_row_count: int,
+    details: str,
+    settings: Settings | None = None,
+) -> None:
+    cfg = settings or get_settings()
+    with get_connection(cfg) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO dq.dq_check_results (
+                    run_id, rule_name, target_table, severity,
+                    passed, failed_row_count, details
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s);
+                """,
+                (
+                    run_id,
+                    rule_name,
+                    target_table,
+                    severity,
+                    passed,
+                    failed_row_count,
+                    details,
+                ),
+            )
+        conn.commit()
+
+
+def main() -> None:
+    applied = apply_migrations()
+    if applied:
+        print(f"[yoyo] Applied migrations: {', '.join(applied)}")
+    else:
+        print("[yoyo] Database is up to date.")
+
+
+if __name__ == "__main__":
+    main()

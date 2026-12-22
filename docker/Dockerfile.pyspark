@@ -1,0 +1,24 @@
+FROM python:3.11-slim
+
+# Install OpenJDK 17 + minimal utilities for PySpark
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends openjdk-17-jre-headless curl procps && \
+    rm -rf /var/lib/apt/lists/*
+
+ENV JAVA_HOME=/usr/lib/jvm/java-17-jre-headless
+ENV PATH="${JAVA_HOME}/bin:${PATH}"
+ENV PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+COPY pyproject.toml requirements.txt README.md yoyo.ini ./
+COPY src ./src
+
+RUN pip install --no-cache-dir -e ".[etl]"
+
+# Pre-download PostgreSQL JDBC jar into /opt/jars so PySpark runs offline & fast
+RUN mkdir -p /opt/jars && \
+    curl -fsSL -o /opt/jars/postgresql-42.7.4.jar \
+      https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.4/postgresql-42.7.4.jar
+
+ENV SPARK_JARS_LOCAL=/opt/jars/postgresql-42.7.4.jar

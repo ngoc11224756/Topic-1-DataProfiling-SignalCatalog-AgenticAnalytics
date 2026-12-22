@@ -1,0 +1,44 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: olist_dw
+    env_file:
+      - ../.env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-olist_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-olist_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-olist_analytics}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-olist_admin} -d ${POSTGRES_DB:-olist_analytics}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pyspark-etl:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.pyspark
+    container_name: olist_pyspark_etl
+    profiles: ["etl"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - ../.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+    volumes:
+      - ../src:/app/src
+      - ../migrations:/app/migrations
+      - ../yoyo.ini:/app/yoyo.ini
+      - ../data:/app/data
+      - ../sample_data:/app/sample_data
+    entrypoint: ["python", "-m", "src.pipeline.run_all"]
+
+volumes:
+  pgdata:
