@@ -18,10 +18,8 @@ venv/
 .env.*
 !.env.example
 
-# Local data, lake & Spark artifacts
+# Local data, lake & PySpark artifacts
 data/
-*.duckdb
-*.duckdb.wal
 *.parquet
 spark-warehouse/
 metastore_db/
