@@ -33,6 +33,7 @@ eda = [
     "scipy>=1.11.0",
     "plotly>=5.18.0",
     "scikit-learn>=1.4.0",
+    "s3fs>=2024.0.0",
 ]
 dev = [
     "pytest>=8.0.0",
