@@ -1,0 +1,27 @@
+{
+  "run_id": "20261222T102940Z",
+  "source": "../data/lake/bronze/kaggle_v1/<table>",
+  "dataset_version": "kaggle_v1",
+  "rows": {
+    "orders": 99441,
+    "customers": 99441,
+    "order_items": 112650,
+    "order_payments": 103886,
+    "order_reviews": 99224,
+    "products": 32951,
+    "sellers": 3095,
+    "geolocation": 1000163,
+    "product_category_name_translation": 71
+  },
+  "issues": 91,
+  "by_priority": {
+    "P2": 55,
+    "P1": 33,
+    "P0": 3
+  },
+  "by_priority_final": {
+    "P2": 55,
+    "P1": 34,
+    "P0": 2
+  }
+}
