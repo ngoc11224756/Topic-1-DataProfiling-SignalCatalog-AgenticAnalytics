@@ -1,5 +1,5 @@
 {
-  "run_id": "20261222T093420Z",
+  "run_id": "20261222T100623Z",
   "source": "../data/lake/bronze/kaggle_v1/<table>",
   "dataset_version": "kaggle_v1",
   "rows": {
@@ -13,15 +13,15 @@
     "geolocation": 1000163,
     "product_category_name_translation": 71
   },
-  "issues": 83,
+  "issues": 91,
   "by_priority": {
-    "P2": 48,
-    "P1": 32,
+    "P2": 55,
+    "P1": 33,
     "P0": 3
   },
   "by_priority_final": {
-    "P2": 48,
-    "P1": 33,
+    "P2": 55,
+    "P1": 34,
     "P0": 2
   }
 }
