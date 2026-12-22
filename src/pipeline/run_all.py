@@ -14,12 +14,16 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import time
 from pathlib import Path
 
 from src.common.config import get_settings
 from src.common.db import apply_migrations
+from src.common.logging_utils import configure_logging, generate_run_id, get_logger
 from src.common.spark_pg import get_spark
 from src.pipeline.bronze_ingest import run_bronze_batch, run_bronze_stream
+
+logger = get_logger(__name__)
 
 
 def parse_args() -> argparse.Namespace:
@@ -70,19 +74,41 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Keep stream running continuously (default: availableNow).",
     )
+    parser.add_argument(
+        "--max-workers",
+        type=int,
+        default=4,
+        help="Maximum concurrent Bronze table loads in batch mode.",
+    )
+    parser.add_argument(
+        "--max-files-per-trigger",
+        type=int,
+        default=None,
+        help="Maximum CSV files per micro-batch in stream mode (default: unset).",
+    )
     return parser.parse_args()
 
 
 def main() -> None:
+    configure_logging()
     args = parse_args()
     cfg = get_settings()
+    run_id = generate_run_id("bronze")
+    started_at = time.monotonic()
+
+    logger.info(
+        "[Pipeline] Starting run_id=%s mode=%s dataset_version=%s",
+        run_id,
+        args.mode,
+        args.dataset_version,
+    )
 
     if not args.skip_migrate:
         applied = apply_migrations(settings=cfg)
         if applied:
-            print(f"[yoyo] Applied migrations: {', '.join(applied)}")
+            logger.info("[yoyo] run_id=%s applied=%s", run_id, ", ".join(applied))
         else:
-            print("[yoyo] PostgreSQL migrations already up to date.")
+            logger.info("[yoyo] run_id=%s PostgreSQL migrations already up to date.", run_id)
 
     spark = get_spark(settings=cfg)
     try:
@@ -95,6 +121,8 @@ def main() -> None:
                 dataset_version=args.dataset_version,
                 once=not args.continuous,
                 settings=cfg,
+                max_files_per_trigger=args.max_files_per_trigger,
+                run_id=run_id,
             )
             return
 
@@ -104,11 +132,21 @@ def main() -> None:
             input_dir=input_dir,
             dataset_version=args.dataset_version,
             settings=cfg,
+            max_workers=args.max_workers,
+            run_id=run_id,
         )
         total_rows = sum(counts.values())
-        print(
-            f"[Pipeline] Bronze load complete (version={args.dataset_version}): "
-            f"{len(counts)} tables, {total_rows:,} total rows -> s3a://{cfg.minio_bucket}/bronze/{args.dataset_version}/"
+        elapsed_s = time.monotonic() - started_at
+        logger.info(
+            "[Pipeline] Bronze load complete run_id=%s version=%s tables=%d "
+            "total_rows=%d uri=s3a://%s/bronze/%s/ elapsed_s=%.2f",
+            run_id,
+            args.dataset_version,
+            len(counts),
+            total_rows,
+            cfg.minio_bucket,
+            args.dataset_version,
+            elapsed_s,
         )
     finally:
         spark.stop()
