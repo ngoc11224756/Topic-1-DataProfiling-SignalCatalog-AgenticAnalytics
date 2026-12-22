@@ -62,7 +62,7 @@ def where(g):
 
 def describe(g):
     d = g.detail.iloc[0] if len(g) == 1 else f"{len(g)} phát hiện; vd: {g.detail.iloc[0]}"
-    return " + ".join(f"`{c}`" for c in g.check.unique()) + f" · {d[:160]}"
+    return " + ".join(f"`{c}`" for c in g.check.unique()) + f" · {d}"
 
 
 def conclusion(g):
@@ -83,6 +83,24 @@ def to_md(df):
     )
 
 
+def details(T):
+    out = []
+    for i, r in enumerate(T.to_dict("records"), 1):
+        out += [
+            f'<a id="{i}"></a>',
+            f"### {i}. {r['Mã']} · {r['Mức']} · {r['Nhận định']}",
+            "",
+            f"- **Mô tả:** {r['Mô tả']}",
+            f"- **Bảng.cột:** {r['Bảng.cột']} · **Số dòng:** {r['Số dòng (%)']}",
+            f"- **Ảnh hưởng:** {r['Ảnh hưởng đến đâu']}",
+            f"- **Kết luận kiểm chứng:** {r['Kết luận kiểm chứng']}",
+            f"- **Xác nhận bởi:** {r['Xác nhận bởi']}",
+            f"- **Đề xuất xử lý:** {r['Đề xuất xử lý']}",
+            "",
+        ]
+    return out
+
+
 def main():
     L = pd.read_csv(RES / "issues.csv")
     L["src"] = [confirm_src(r) for r in L.itertuples()]
@@ -98,6 +116,7 @@ def main():
                 "Mã": g.issue_id.iloc[0] + (f" (+{len(g) - 1})" if len(g) > 1 else ""),
                 "Bảng.cột": where(g),
                 "Mô tả": describe(g),
+                "Vấn đề": f"`{where(g).split(', ')[0]}`: {g.detail.iloc[0][:80]}",
                 "Số dòng (%)": fmt_rows(g),
                 "Mức": prio,
                 "Nhận định": verdict,
@@ -131,10 +150,17 @@ def main():
         "- Cách xếp mức: **P0** lỗi thật, độ nặng cao hoặc ≥ 1% dòng · **P1** độ nặng trung bình hoặc lỗi thật · **P2** ghi nhận. Đặc thù tự nhiên tối đa P1.",
         "- Mức và nhận định là bản cuối sau notebook 02 (`priority_final`, `verdict_final`). Cột *Xác nhận bởi* cho biết vấn đề được kiểm chứng hoặc chốt ở đâu; `(N1)` là nhận định của notebook 01, chưa kiểm chứng riêng.",
         "",
-        "## Danh sách",
+        "## Tổng quan",
         "",
-        to_md(T),
+        to_md(
+            T.assign(Mã=[f"[{m}](#{i})" for i, m in enumerate(T["Mã"], 1)])[
+                ["Mã", "Vấn đề", "Số dòng (%)", "Mức", "Nhận định"]
+            ]
+        ),
         "",
+        "## Chi tiết",
+        "",
+        *details(T),
         "## Ghi nhận khác (chỉ trong issues.csv)",
         "",
         "Ghi nhận P2 (đặc thù hiển nhiên hoặc kết quả của kiểm tra tổng quát), đã có cách xử lý mặc định, không cần nhóm quyết định. Sang M3 các loại này thành cảnh báo có ngưỡng, không phải check báo lỗi.",
