@@ -23,24 +23,47 @@
 ├── notebooks/      # Lưu trữ các notebook EDA
 ├── src/            # Lưu trữ các code core
 ├── sample_data/    # Lưu trữ các data ví dụ
-├── pyproject.toml  # Khai báo cấu hình dự án và các dependency
+├── .env.example    # Mẫu cấu hình biến môi trường (không chứa mật khẩu thật)
+├── pyproject.toml  # Nguồn quản lý dependency duy nhất (không dùng requirements.txt)
 └── README.md       # Mô tả repository
 ```
 
 ## Cài đặt môi trường
 
-Yêu cầu Python `>= 3.10`.
+Yêu cầu **Python `>= 3.10`** (và **Docker Desktop** cho các bước chạy hạ tầng MinIO/PostgreSQL/PySpark ở nhánh pipeline). Toàn bộ thư viện được quản lý qua `pyproject.toml` (không dùng `requirements.txt`).
 
+### 1. Tạo virtual environment & cài thư viện
 ```bash
 # Tạo và kích hoạt virtual environment
 python -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate          # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 
-# Cài đặt các dependency chính
-pip install -e .
+# Cài đặt trực tiếp từ pyproject.toml (chọn nhóm phù hợp nhu cầu)
+pip install -e ".[etl,eda,dev]"    # Đầy đủ (ETL + EDA + Dev)
+# pip install -e ".[eda]"          # Chỉ làm EDA / notebook (pandas, s3fs, matplotlib...)
+# pip install -e ".[etl]"          # Chỉ cài nhóm ETL (pyspark, kagglehub)
+# pip install -e ".[dev]"          # Chỉ cài công cụ lint/test (ruff, pytest, pre-commit)
+```
 
-# Hoặc cài đặt kèm các thư viện EDA và dev
-pip install -e ".[eda,dev]"
+### 2. Tạo file biến môi trường `.env`
+```bash
+cp .env.example .env               # Windows PowerShell: Copy-Item .env.example .env
+```
+Mở `.env` và tự điền các biến đang để trống:
+- `MINIO_ROOT_USER` và `MINIO_ROOT_PASSWORD` (**tối thiểu 8 ký tự**)
+- `POSTGRES_USER` và `POSTGRES_PASSWORD` (và `POSTGRES_AGENT_PASSWORD` nếu cần bật mật khẩu cho tài khoản chỉ đọc)
+
+> **Lưu ý:** Tuyệt đối **không commit `.env`** hoặc dữ liệu raw (`data/`, file `> 5MB`). CI và `.gitignore` đã cấu hình để chặn các file này.
+
+### 3. Bật pre-commit & kiểm tra code trước khi tạo PR
+```bash
+# Cài pre-commit hook (chỉ cần chạy 1 lần sau khi clone)
+pre-commit install
+
+# Chạy kiểm tra thủ công giống CI
+ruff check .
+ruff format --check .
+pytest
 ```
 
 ---
