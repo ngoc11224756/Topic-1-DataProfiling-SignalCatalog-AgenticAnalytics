@@ -3,7 +3,7 @@ FROM apache/spark:4.0.0-python3
 USER root
 
 ENV PYTHONUNBUFFERED=1
-ENV PYTHONPATH="/app:${PYTHONPATH}"
+ENV PYTHONPATH="/app"
 
 # Ensure `python` points to `python3` and register Spark's bundled pyspark + py4j on sys.path
 RUN ln -sf "$(which python3)" /usr/local/bin/python && \
