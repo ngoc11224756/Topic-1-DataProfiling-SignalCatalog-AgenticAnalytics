@@ -16,6 +16,16 @@ venv/
 # Environment & secrets
 .env
 .env.*
+!.env.example
+
+# Local data, lake & Spark artifacts
+data/
+*.duckdb
+*.duckdb.wal
+*.parquet
+spark-warehouse/
+metastore_db/
+derby.log
 
 # OS
 .DS_Store
