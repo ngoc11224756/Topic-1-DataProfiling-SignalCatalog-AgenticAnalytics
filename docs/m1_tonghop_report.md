@@ -13,7 +13,7 @@ Tổng hợp kết quả M1 của cả nhóm. Nguồn: Bronze `kaggle_v1` (9 b�
 | 1.3 Thiếu dữ liệu, có quan trọng không | Notebook 01 mục 03, drift null ở 05.3 | Đạt |
 | 1.4 Phân phối, ngoại lai | Notebook 01 mục 04 | Đạt |
 | 1.5 Bất thường (thứ tự ngày, quy tắc nghiệp vụ, độ phủ, drift) | Notebook 01 mục 05; kiểm chứng ở notebook 02 | Đạt |
-| 1.6 Danh sách vấn đề: mô tả, mức độ, ảnh hưởng | `issues.csv` (91 phát hiện, có cột `impact`) và `m1_issues.md` (42 dòng gộp) | Đạt |
+| 1.6 Danh sách vấn đề: mô tả, mức độ, ảnh hưởng | Sổ vấn đề `m1_issues.md` (26 vấn đề); bản đầy đủ 91 phát hiện ở `issues.csv` (có cột `impact`) | Đạt |
 | 3 câu hỏi tự kiểm tra | Notebook 01 mục 08 (số in từ code); mục 3 dưới đây | Đạt |
 
 **Kết quả chính:** 91 phát hiện; sau kiểm chứng còn **P0 2 · P1 34 · P2 55**. Hai việc P0 là bỏ 261.831 dòng trùng trong `geolocation` và gộp bảng con về mức đơn trước khi nối (nối thẳng làm tiền hàng tăng 4,6%). Giai đoạn dùng được: **01/2017 – 08/2018**.
@@ -23,7 +23,8 @@ Tổng hợp kết quả M1 của cả nhóm. Nguồn: Bronze `kaggle_v1` (9 b�
 - **Chưa làm, có chủ ý:**
   - Không chuyển vị trí các ô của notebook theo đúng bảng đề xuất của Diệp (ví dụ chuyển 05.1 lên 1.2). Đổi chỗ ô dễ làm hỏng biến dùng chung mà không thêm nội dung; tên mục đã ghi số bước và bảng trên đã đối chiếu từng bước.
   - "Nhận xét" in từ code thay vì ô markdown viết tay, để vẫn đúng khi đổi dữ liệu.
-- **Danh sách còn 42 dòng** (đề xuất 30–40). Phần dư là các nhóm khác mức hoặc khác nhận định; gộp thêm sẽ mất thông tin mức.
+- **Sổ vấn đề chỉ giữ 26 vấn đề:** mọi vấn đề P0/P1 và các vấn đề nhóm đã xác nhận (notebook 02, review PR, họp nhóm), mỗi vấn đề ghi rõ *xác nhận bởi* ai. 48 phát hiện còn lại là ghi nhận P2 đã có cách xử lý mặc định, chỉ nằm trong `issues.csv`. Danh sách xác nhận nằm ở biến `CONFIRMED` trong `scripts/build_m1_issues.py`; nhóm chốt thêm thì thêm một dòng.
+- **Việc cần làm trước khi merge:** 8 vấn đề P1 mới là nhận định của notebook 01, chưa ai xác nhận (cột *Xác nhận bởi* ghi "chưa"). Nhóm nên xem nhanh trong buổi họp tới.
 - **Chuyển sang M2/M3:** chốt `avg_review_score` tính trên đơn nào (Long #5); đặc trưng tỷ lệ phí ship/giá (Long #7); 41 phát hiện "cần xác nhận" (đều là P2, đã có cách xử lý mặc định) sẽ thành ngưỡng của DQ suite ở M3.
 - **Đề nghị:** merge PR #6 sau khi một người chạy lại 2 notebook trên máy mình và thấy số khớp.
 
@@ -129,7 +130,7 @@ Không có khoá: một ZIP có nhiều dòng (trung vị 29). Phải gộp về
 
 ## 2. Danh sách vấn đề
 
-Bản văn bản đầy đủ: [`m1_issues.md`](m1_issues.md). Bảng gồm mã, bảng.cột, mô tả, số dòng, mức, ảnh hưởng, kết luận kiểm chứng và đề xuất xử lý. Bản chi tiết từng phát hiện: [`issues.csv`](eda/results/issues.csv). Nguyên tắc: **gắn cờ, không xoá**.
+Sổ vấn đề: [`m1_issues.md`](m1_issues.md), gồm **26 vấn đề** (P0/P1 và các vấn đề nhóm đã xác nhận). Mỗi vấn đề có mã, bảng.cột, mô tả, số dòng, mức, ảnh hưởng, kết luận kiểm chứng, nơi xác nhận và đề xuất xử lý. Toàn bộ 91 phát hiện của notebook 01 nằm trong output [`issues.csv`](eda/results/issues.csv); bảng dưới đây đếm trên toàn bộ. Nguyên tắc: **gắn cờ, không xoá**.
 
 **Cách xếp mức** (nhóm đã chốt). P0: lỗi thật có độ nặng cao hoặc ảnh hưởng ≥ 1% dòng. P1: độ nặng trung bình hoặc lỗi thật. P2: ghi nhận. **Đặc thù tự nhiên tối đa P1.**
 
@@ -221,7 +222,7 @@ Notebook 01 mục 08 in lại các câu trả lời này từ dữ liệu.
 | Diệp | Giao trễ tính hai cách; tiền chưa làm tròn | `datediff(delivered, estimated) > 0` ở mọi chỗ; làm tròn xu: 380 → 303 |
 | Ngọc, Diệp | Đánh giá trước lúc mua phải so theo ngày | 74 → 64 |
 | Ngọc | Cột `action` trống; thiếu báo cáo văn bản; GMV | Mọi phát hiện có cách xử lý; báo cáo này; GMV chỉ `price` |
-| Diệp | Thêm `m1_issues.md` theo khung, có cột ảnh hưởng | Cột `impact` trong `issues.csv`; `m1_issues.md` sinh bằng `scripts/build_m1_issues.py` (42 dòng) |
+| Diệp | Thêm `m1_issues.md` theo khung, có cột ảnh hưởng | Cột `impact` trong `issues.csv`; `m1_issues.md` sinh bằng `scripts/build_m1_issues.py`: chỉ ghi vấn đề P0/P1 và vấn đề đã xác nhận (26), phần còn lại ở `issues.csv` |
 | Diệp | Sắp notebook 01 theo bước 1.1–1.6, mỗi mục có "Nhận xét", thêm mục 8 | Đổi tên mục theo bước; "Nhận xét" in từ code; thêm mục 08. Không đổi chỗ ô (xem mục 0) |
 | Long #1 | 80 đơn không có `payment_sequential = 1` | EDA-OLI-07: lấy lượt đầu bằng `ROW_NUMBER()` |
 | Long #2 | Không có sản phẩm/người bán chưa bán | EDA-REL-02 `catalog_only_sold`: căn cứ cho M4 từ chối, hạn chế M5 |
