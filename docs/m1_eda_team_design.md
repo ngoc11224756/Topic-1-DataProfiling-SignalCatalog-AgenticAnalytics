@@ -22,7 +22,7 @@ CSV ──bronze_ingest──▶ MinIO bronze/<dataset_version>/<bảng>  (chu�
 
 | Notebook | Nội dung |
 |---|---|
-| `01_m1_eda.ipynb` | 00 Thiết lập · 01 Nguồn, kiểu, profile · 02 Khoá và grain · 03 Độ đầy đủ · 04 Phân phối · 05 Quan hệ, thời gian, drift, câu hỏi riêng Olist · 06 Khám phá nghiệp vụ · 07 Sổ vấn đề |
+| `01_m1_eda.ipynb` | Theo bước của README: 00 Thiết lập · 01 Tổng quan (1.1) · 02 Grain và khoá (1.2) · 03 Thiếu dữ liệu (1.3) · 04 Phân phối (1.4) · 05 Bất thường: quan hệ, thời gian, drift, quy tắc Olist (1.5) · 06 Khám phá nghiệp vụ · 07 Danh sách vấn đề (1.6) · 08 Trả lời câu hỏi tự kiểm tra. Mỗi mục kết thúc bằng dòng "Nhận xét" in từ code |
 | `02_m1_eda_checks.ipynb` | Với mỗi bất thường quan trọng: câu hỏi → giả thuyết → kiểm chứng bằng số liệu → kết luận → quy tắc làm sạch |
 
 Mỗi notebook tự chứa code (không tách module), markdown ngắn 1–3 dòng mỗi ô.
@@ -39,7 +39,7 @@ Mỗi notebook tự chứa code (không tách module), markdown ngắn 1–3 dò
 
 | File | Nội dung |
 |---|---|
-| `issues.csv` | Sổ vấn đề của notebook 01 |
+| `issues.csv` | Sổ vấn đề của notebook 01 (có cột ảnh hưởng `impact`); notebook 02 thêm kết luận cuối. `python scripts/build_m1_issues.py` sinh `docs/m1_issues.md` từ file này |
 | `cleaning_rules.csv` | Quy tắc làm sạch từ notebook 02, giao cho Silver |
 | `profile.csv`, `grain.csv`, `numeric.csv`, `categorical.csv`, `links.csv`, `fk_orphans.csv`, `coverage.csv`, `drift.csv` | Bảng tổng hợp theo chủ đề |
 | `figures/<mã phân tích>_*.png` | Hình |
