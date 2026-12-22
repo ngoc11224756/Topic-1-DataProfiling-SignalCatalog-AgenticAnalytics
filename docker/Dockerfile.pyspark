@@ -20,10 +20,11 @@ RUN pip install --no-cache-dir \
     "kagglehub>=1.0.0" \
     "pytest>=8.0.0"
 
-# Download PostgreSQL JDBC + Hadoop S3A + Spark Cloud Committer JARs once and bake into /opt/spark/jars/
-RUN python -c "from pyspark.sql import SparkSession; s = SparkSession.builder.master('local[1]').config('spark.jars.packages', 'org.postgresql:postgresql:42.7.4,org.apache.hadoop:hadoop-aws:3.4.1,org.apache.spark:spark-hadoop-cloud_2.13:4.0.0').getOrCreate(); s.stop()" && \
-    cp /root/.ivy2*/jars/*.jar /opt/spark/jars/ && \
-    rm -rf /root/.ivy2*
+# Download PostgreSQL JDBC + Hadoop S3A + Spark Cloud Committer JARs into an explicit Ivy cache,
+# copy only non-colliding JARs into /opt/spark/jars/, and clean up the cache in the same layer.
+RUN python -c "import pyspark; from pyspark.sql import SparkSession; pkgs = f'org.postgresql:postgresql:42.7.4,org.apache.hadoop:hadoop-aws:3.4.1,org.apache.spark:spark-hadoop-cloud_2.13:{pyspark.__version__}'; s = SparkSession.builder.master('local[1]').config('spark.jars.ivy', '/tmp/ivy-cache').config('spark.jars.packages', pkgs).getOrCreate(); s.stop()" && \
+    cp -n /tmp/ivy-cache/jars/*.jar /opt/spark/jars/ && \
+    rm -rf /tmp/ivy-cache
 
 COPY pyproject.toml README.md yoyo.ini ./
 COPY src ./src
