@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+from psycopg import sql
 from yoyo import get_backend, read_migrations
 
 from src.common.config import Settings, get_settings
@@ -19,12 +20,26 @@ def get_connection(settings: Settings | None = None) -> psycopg.Connection[Any]:
 
 def yoyo_database_url(settings: Settings | None = None) -> str:
     cfg = settings or get_settings()
-    if cfg.database_url:
-        return cfg.database_url
     return (
         f"postgresql+psycopg://{cfg.postgres_user}:{cfg.postgres_password}"
         f"@{cfg.postgres_host}:{cfg.postgres_port}/{cfg.postgres_db}"
     )
+
+
+def sync_agent_reader_password(settings: Settings | None = None) -> None:
+    """Set the read-only role password from `.env` (never stored in SQL migrations)."""
+    cfg = settings or get_settings()
+    if not cfg.postgres_agent_password:
+        return
+    with get_connection(cfg) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                sql.SQL("ALTER ROLE {} WITH PASSWORD %s;").format(
+                    sql.Identifier(cfg.postgres_agent_user)
+                ),
+                (cfg.postgres_agent_password,),
+            )
+        conn.commit()
 
 
 def apply_migrations(
@@ -42,6 +57,7 @@ def apply_migrations(
         applied_ids = [m.id for m in to_apply]
         if applied_ids:
             backend.apply_migrations(to_apply)
+    sync_agent_reader_password(cfg)
     return applied_ids
 
 

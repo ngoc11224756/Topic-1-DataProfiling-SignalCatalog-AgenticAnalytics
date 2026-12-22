@@ -1,8 +1,6 @@
-"""PySpark session factory and PostgreSQL JDBC read/write helpers."""
+"""PySpark session factory (MinIO S3A + PostgreSQL JDBC) and read/write helpers."""
 
 from __future__ import annotations
-
-from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession
 
@@ -14,20 +12,28 @@ def get_spark(
     settings: Settings | None = None,
 ) -> SparkSession:
     cfg = settings or get_settings()
-    builder = (
+    use_ssl = cfg.minio_endpoint.startswith("https://")
+
+    spark = (
         SparkSession.builder.appName(app_name or cfg.spark_app_name)
         .master(cfg.spark_master)
         .config("spark.driver.memory", cfg.spark_driver_memory)
+        .config("spark.jars.packages", cfg.spark_packages)
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.sql.shuffle.partitions", "8")
+        # MinIO / S3A configuration
+        .config("spark.hadoop.fs.s3a.endpoint", cfg.minio_endpoint)
+        .config("spark.hadoop.fs.s3a.access.key", cfg.minio_user)
+        .config("spark.hadoop.fs.s3a.secret.key", cfg.minio_password)
+        .config("spark.hadoop.fs.s3a.path.style.access", "true")
+        .config("spark.hadoop.fs.s3a.connection.ssl.enabled", str(use_ssl).lower())
+        .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem")
+        .config(
+            "spark.hadoop.fs.s3a.aws.credentials.provider",
+            "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider",
+        )
+        .getOrCreate()
     )
-
-    if cfg.spark_jars_local and Path(cfg.spark_jars_local).exists():
-        builder = builder.config("spark.jars", cfg.spark_jars_local)
-    else:
-        builder = builder.config("spark.jars.packages", cfg.postgres_jdbc_package)
-
-    spark = builder.getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
     return spark
 
@@ -63,7 +69,7 @@ def write_pg(
     partitions: int = 4,
     settings: Settings | None = None,
 ) -> None:
-    """Write a Spark DataFrame to PostgreSQL while preserving table DDL/grants."""
+    """Write a Spark DataFrame to PostgreSQL while preserving yoyo table DDL/grants."""
     cfg = settings or get_settings()
     writer = (
         df.coalesce(partitions)

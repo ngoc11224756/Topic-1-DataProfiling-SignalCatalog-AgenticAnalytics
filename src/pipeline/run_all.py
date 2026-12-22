@@ -1,13 +1,13 @@
-"""Pipeline runner: yoyo migrations -> PySpark Bronze ingestion into PostgreSQL `raw.*`.
+"""Pipeline runner: yoyo migrations (Postgres Gold/DQ) + PySpark Bronze -> MinIO Parquet.
 
 Usage:
-    # Load all 9 Olist CSVs into Postgres `raw.*` (batch)
+    # Load all 9 Olist CSVs as raw strings into MinIO bronze/<dataset_version>/
     python -m src.pipeline.run_all
 
-    # Load from sample_data/ for a quick smoke test
-    python -m src.pipeline.run_all --sample
+    # Quick smoke test using sample_data/
+    python -m src.pipeline.run_all --sample --dataset-version sample_v1
 
-    # Stream incoming CSVs into Postgres `raw.orders` (PySpark Structured Streaming)
+    # Stream incoming CSV micro-batches into MinIO Bronze
     python -m src.pipeline.run_all --mode stream --stream-table orders --landing-dir data/lake/landing/orders
 """
 
@@ -23,26 +23,47 @@ from src.pipeline.bronze_ingest import run_bronze_batch, run_bronze_stream
 
 
 def parse_args() -> argparse.Namespace:
+    cfg = get_settings()
     parser = argparse.ArgumentParser(
-        description="Run the Olist PySpark -> PostgreSQL Bronze pipeline."
+        description="Run the Olist PySpark Bronze -> MinIO pipeline (and Postgres yoyo migrations)."
     )
     parser.add_argument(
-        "--input-dir", type=Path, default=None, help="Directory containing the 9 Olist CSVs."
+        "--dataset-version",
+        default=cfg.dataset_version,
+        help="Version prefix in MinIO (e.g., kaggle_v1, eval_injected_v1).",
     )
     parser.add_argument(
-        "--sample", action="store_true", help="Use sample_data/ instead of data/raw/."
+        "--input-dir",
+        type=Path,
+        default=None,
+        help="Directory containing the 9 Olist CSVs.",
+    )
+    parser.add_argument(
+        "--sample",
+        action="store_true",
+        help="Use sample_data/ instead of data/raw/.",
+    )
+    parser.add_argument(
+        "--skip-migrate",
+        action="store_true",
+        help="Skip running yoyo PostgreSQL migrations.",
     )
     parser.add_argument(
         "--mode",
         choices=["batch", "stream"],
         default="batch",
-        help="batch: load all 9 CSVs into raw.*. stream: PySpark Structured Streaming into raw.<table>.",
+        help="batch: ingest all 9 CSVs to MinIO Bronze. stream: Structured Streaming to MinIO Bronze.",
     )
     parser.add_argument(
-        "--stream-table", default="orders", help="Target raw table when --mode stream."
+        "--stream-table",
+        default="orders",
+        help="Target Bronze table when --mode stream.",
     )
     parser.add_argument(
-        "--landing-dir", type=Path, default=None, help="Incoming CSV directory for --mode stream."
+        "--landing-dir",
+        type=Path,
+        default=None,
+        help="Incoming CSV directory for --mode stream.",
     )
     parser.add_argument(
         "--continuous",
@@ -56,31 +77,39 @@ def main() -> None:
     args = parse_args()
     cfg = get_settings()
 
-    applied = apply_migrations(settings=cfg)
-    if applied:
-        print(f"[yoyo] Applied migrations: {', '.join(applied)}")
-    else:
-        print("[yoyo] Migrations already up to date.")
+    if not args.skip_migrate:
+        applied = apply_migrations(settings=cfg)
+        if applied:
+            print(f"[yoyo] Applied migrations: {', '.join(applied)}")
+        else:
+            print("[yoyo] PostgreSQL migrations already up to date.")
 
     spark = get_spark(settings=cfg)
     try:
         if args.mode == "stream":
             landing = args.landing_dir or (cfg.lake_dir / "landing" / args.stream_table)
-            ckpt = cfg.lake_dir / "checkpoints" / args.stream_table
             run_bronze_stream(
                 spark=spark,
                 landing_dir=landing,
                 table_name=args.stream_table,
-                checkpoint_dir=ckpt,
+                dataset_version=args.dataset_version,
                 once=not args.continuous,
                 settings=cfg,
             )
             return
 
         input_dir = cfg.sample_data_dir if args.sample else (args.input_dir or cfg.raw_data_dir)
-        counts = run_bronze_batch(spark, input_dir=input_dir, settings=cfg)
+        counts = run_bronze_batch(
+            spark,
+            input_dir=input_dir,
+            dataset_version=args.dataset_version,
+            settings=cfg,
+        )
         total_rows = sum(counts.values())
-        print(f"[Pipeline] Bronze load complete: {len(counts)} tables, {total_rows:,} total rows.")
+        print(
+            f"[Pipeline] Bronze load complete (version={args.dataset_version}): "
+            f"{len(counts)} tables, {total_rows:,} total rows -> s3a://{cfg.minio_bucket}/bronze/{args.dataset_version}/"
+        )
     finally:
         spark.stop()
 
