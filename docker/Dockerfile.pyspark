@@ -11,14 +11,10 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-COPY pyproject.toml requirements.txt README.md yoyo.ini ./
+COPY pyproject.toml README.md yoyo.ini ./
 COPY src ./src
 
 RUN pip install --no-cache-dir -e ".[etl]"
 
-# Pre-download PostgreSQL JDBC jar into /opt/jars so PySpark runs offline & fast
-RUN mkdir -p /opt/jars && \
-    curl -fsSL -o /opt/jars/postgresql-42.7.4.jar \
-      https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.4/postgresql-42.7.4.jar
-
-ENV SPARK_JARS_LOCAL=/opt/jars/postgresql-42.7.4.jar
+# Pre-warm Ivy cache for PostgreSQL JDBC + Hadoop S3A (MinIO) packages
+RUN python -c "from pyspark.sql import SparkSession; s = SparkSession.builder.master('local[1]').config('spark.jars.packages', 'org.postgresql:postgresql:42.7.4,org.apache.hadoop:hadoop-aws:3.4.1').getOrCreate(); s.stop()"
