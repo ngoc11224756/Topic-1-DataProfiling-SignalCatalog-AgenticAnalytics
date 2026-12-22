@@ -11,6 +11,9 @@ from psycopg import sql
 from yoyo import get_backend, read_migrations
 
 from src.common.config import Settings, get_settings
+from src.common.logging_utils import configure_logging, get_logger
+
+logger = get_logger(__name__)
 
 
 def get_connection(settings: Settings | None = None) -> psycopg.Connection[Any]:
@@ -143,11 +146,12 @@ def log_dq_check(
 
 
 def main() -> None:
+    configure_logging()
     applied = apply_migrations()
     if applied:
-        print(f"[yoyo] Applied migrations: {', '.join(applied)}")
+        logger.info("[yoyo] Applied migrations: %s", ", ".join(applied))
     else:
-        print("[yoyo] Database is up to date.")
+        logger.info("[yoyo] Database is up to date.")
 
 
 if __name__ == "__main__":

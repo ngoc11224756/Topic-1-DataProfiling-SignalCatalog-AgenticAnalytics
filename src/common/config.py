@@ -15,6 +15,12 @@ from dotenv import load_dotenv
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
+DEFAULT_SPARK_PACKAGES = (
+    "org.postgresql:postgresql:42.7.4,"
+    "org.apache.hadoop:hadoop-aws:3.4.1,"
+    "org.apache.spark:spark-hadoop-cloud_2.13:4.0.0"
+)
+
 
 def _require_env(name: str) -> str:
     value = os.getenv(name, "").strip()
@@ -48,6 +54,7 @@ class Settings:
     spark_app_name: str
     spark_driver_memory: str
     spark_packages: str
+    spark_s3a_magic_committer: bool
 
     # Local paths & versioning
     raw_data_dir: Path
@@ -80,6 +87,15 @@ class Settings:
 
 
 def get_settings() -> Settings:
+    spark_packages = os.getenv("SPARK_PACKAGES", DEFAULT_SPARK_PACKAGES).strip()
+    magic_env = os.getenv("SPARK_S3A_MAGIC_COMMITTER", "").strip().lower()
+    if magic_env in {"1", "true", "yes"}:
+        spark_s3a_magic_committer = True
+    elif magic_env in {"0", "false", "no"}:
+        spark_s3a_magic_committer = False
+    else:
+        spark_s3a_magic_committer = "spark-hadoop-cloud" in spark_packages
+
     return Settings(
         minio_endpoint=os.getenv("MINIO_ENDPOINT", "http://localhost:9000"),
         minio_user=_require_env("MINIO_ROOT_USER"),
@@ -95,10 +111,8 @@ def get_settings() -> Settings:
         spark_master=os.getenv("SPARK_MASTER", "local[*]"),
         spark_app_name=os.getenv("SPARK_APP_NAME", "olist-analytics-pipeline"),
         spark_driver_memory=os.getenv("SPARK_DRIVER_MEMORY", "4g"),
-        spark_packages=os.getenv(
-            "SPARK_PACKAGES",
-            "org.postgresql:postgresql:42.7.4,org.apache.hadoop:hadoop-aws:3.4.1",
-        ),
+        spark_packages=spark_packages,
+        spark_s3a_magic_committer=spark_s3a_magic_committer,
         raw_data_dir=PROJECT_ROOT / os.getenv("RAW_DATA_DIR", "data/raw"),
         lake_dir=PROJECT_ROOT / os.getenv("LAKE_DIR", "data/lake"),
         sample_data_dir=PROJECT_ROOT / os.getenv("SAMPLE_DATA_DIR", "sample_data"),
