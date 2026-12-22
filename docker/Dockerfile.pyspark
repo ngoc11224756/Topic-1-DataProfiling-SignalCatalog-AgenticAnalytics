@@ -1,20 +1,26 @@
-FROM python:3.11-slim
+FROM apache/spark:4.0.0-python3
 
-# Install OpenJDK 17 + minimal utilities for PySpark
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends openjdk-17-jre-headless curl procps && \
-    rm -rf /var/lib/apt/lists/*
+USER root
 
-ENV JAVA_HOME=/usr/lib/jvm/java-17-jre-headless
-ENV PATH="${JAVA_HOME}/bin:${PATH}"
 ENV PYTHONUNBUFFERED=1
+ENV PYTHONPATH="/app:${PYTHONPATH}"
+
+# Ensure `python` points to `python3` and register Spark's bundled pyspark + py4j on sys.path
+RUN ln -sf "$(which python3)" /usr/local/bin/python && \
+    python -c "import glob, site; p = site.getsitepackages()[0] + '/spark.pth'; open(p, 'w').write('/opt/spark/python\n' + '\n'.join(glob.glob('/opt/spark/python/lib/py4j-*.zip')) + '\n')"
 
 WORKDIR /app
 
-COPY pyproject.toml README.md yoyo.ini ./
-COPY src ./src
-
-RUN pip install --no-cache-dir -e ".[etl]"
+# Install only lightweight non-Spark dependencies (Spark + Java + PySpark are already in base image)
+RUN pip install --no-cache-dir \
+    "python-dotenv>=1.0.0" \
+    "psycopg[binary]>=3.2.0" \
+    "sqlalchemy>=2.0.0" \
+    "yoyo-migrations>=9.0.0" \
+    "kagglehub>=1.0.0"
 
 # Pre-warm Ivy cache for PostgreSQL JDBC + Hadoop S3A (MinIO) packages
 RUN python -c "from pyspark.sql import SparkSession; s = SparkSession.builder.master('local[1]').config('spark.jars.packages', 'org.postgresql:postgresql:42.7.4,org.apache.hadoop:hadoop-aws:3.4.1').getOrCreate(); s.stop()"
+
+COPY pyproject.toml README.md yoyo.ini ./
+COPY src ./src

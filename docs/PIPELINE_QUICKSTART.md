@@ -27,6 +27,7 @@ Raw CSVs (data/raw/)
 - **Phân phiên bản dữ liệu trên MinIO (`dataset_version`):** Khi nhận bộ dữ liệu đánh giá cài sẵn lỗi (ví dụ `eval_v1`), chỉ cần đổi `--dataset-version eval_v1` mà không ghi đè bản gốc `kaggle_v1`.
 - **PostgreSQL chỉ phục vụ tầng Gold + DQ:** Quản lý schema bằng **`yoyo-migrations`**, cấp quyền chỉ đọc (`agent_reader`) cho Agent M4.
 - **Không lưu mật khẩu trong Git:** Toàn bộ thông tin đăng nhập nằm trong file `.env` cục bộ (đã được `.gitignore` chặn).
+- **Image Object Storage (`pgsty/silo` + `pgsty/mc`):** Dùng bản fork mã nguồn mở cộng đồng tương thích 100% với MinIO (S3 API, biến môi trường `MINIO_*`, giao diện Console `:9001`) vì MinIO đã ngừng cho tải image công khai trên Docker Hub và Quay.io.
 
 ---
 
@@ -54,16 +55,23 @@ pip install -e ".[etl,eda,dev]"
 ```powershell
 Copy-Item .env.example .env
 ```
-Mở `.env` và tự điền các biến trống: `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `POSTGRES_USER`, `POSTGRES_PASSWORD` (và `POSTGRES_AGENT_PASSWORD` nếu muốn bật mật khẩu cho tài khoản chỉ đọc).
+Mở `.env` và tự điền các biến trống: `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` (**tối thiểu 8 ký tự**), `POSTGRES_USER`, `POSTGRES_PASSWORD` (và `POSTGRES_AGENT_PASSWORD` nếu muốn bật mật khẩu cho tài khoản chỉ đọc).
 
-### Bước 2: Bật MinIO + PostgreSQL bằng Docker
+### Bước 2: Bật MinIO (`pgsty/silo`) + PostgreSQL bằng Docker
 ```powershell
-docker compose -f docker/docker-compose.yml up -d minio minio-init postgres
+docker compose --env-file .env -f docker/docker-compose.yml up -d minio minio-init postgres
+docker compose --env-file .env -f docker/docker-compose.yml ps
 ```
-- **MinIO Console (xem file Parquet trên web):** `http://localhost:9001` (đăng nhập bằng tài khoản bạn đã điền trong `.env`)
-- **PostgreSQL:** `localhost:5432` / DB `olist_analytics`
+> **Lưu ý:** Luôn truyền `--env-file .env` vì file `docker-compose.yml` nằm trong thư mục `docker/`.
 
-### Bước 3: Tải 9 file CSV Olist từ Kaggle về `data/raw/`
+Kiểm tra nhanh:
+- `olist_minio` và `olist_dw` ở trạng thái **`healthy`**, `olist_minio_init` báo **`Exited (0)`**.
+- **MinIO Console (xem file Parquet trên web):** `http://localhost:9001` (đăng nhập bằng tài khoản bạn đã điền trong `.env`, kiểm tra bucket `olist-lake` đã được tạo).
+- **PostgreSQL:** `localhost:5432` / DB `olist_analytics`.
+
+### Bước 3: Chuẩn bị 9 file CSV Olist trong `data/raw/`
+- **Nếu bạn đã tải sẵn bộ Olist trước đó:** chỉ cần copy 9 file `.csv` vào thư mục **`data/raw/`** (thư mục này đã được `.gitignore` bỏ qua) — **không cần tải lại từ Kaggle**.
+- **Nếu chưa có dữ liệu:** chạy lệnh tải tự động từ Kaggle:
 ```powershell
 python -m src.download_data
 ```
@@ -71,10 +79,10 @@ python -m src.download_data
 ### Bước 4: Chạy PySpark ETL nạp Bronze lên MinIO (và chạy migration `yoyo`)
 ```powershell
 # Chế độ batch: nạp toàn bộ 9 file CSV vào s3a://olist-lake/bronze/kaggle_v1/
-docker compose -f docker/docker-compose.yml run --rm pyspark-etl --dataset-version kaggle_v1
+docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --dataset-version kaggle_v1
 
 # Chế độ streaming (mô phỏng micro-batch từ thư mục landing):
-docker compose -f docker/docker-compose.yml run --rm pyspark-etl --mode stream --stream-table orders --landing-dir data/lake/landing/orders
+docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --mode stream --stream-table orders --landing-dir data/lake/landing/orders
 ```
 
 *(Chạy thử nhanh với dữ liệu mẫu `sample_data/` mà không cần tải Kaggle: thêm cờ `--sample --dataset-version sample_v1`.)*
@@ -122,4 +130,15 @@ Toàn bộ DDL cho tầng `gold` và `dq` nằm trong thư mục `migrations/` v
 ```powershell
 # Tự đọc thông tin kết nối từ .env và chạy toàn bộ migration mới
 python -m src.common.db
+```
+
+---
+
+## 6. Dừng hạ tầng khi không dùng
+```powershell
+# Dừng container nhưng giữ nguyên dữ liệu trong volume
+docker compose --env-file .env -f docker/docker-compose.yml down
+
+# (Tùy chọn) Xóa sạch cả volume Postgres & MinIO để làm lại từ đầu
+# docker compose --env-file .env -f docker/docker-compose.yml down -v
 ```

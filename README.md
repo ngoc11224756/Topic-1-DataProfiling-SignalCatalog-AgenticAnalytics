@@ -55,14 +55,16 @@ cp .env.example .env               # Windows PowerShell: Copy-Item .env.example 
 
 ### 2. Khởi động hạ tầng & Chạy pipeline Bronze (PySpark → MinIO)
 ```bash
-# Bật MinIO (Object Storage) và PostgreSQL (Serving DB cho Gold + DQ)
-docker compose -f docker/docker-compose.yml up -d minio minio-init postgres
+# Bật Object Storage (MinIO / pgsty/silo) và PostgreSQL (Serving DB cho Gold + DQ)
+docker compose --env-file .env -f docker/docker-compose.yml up -d minio minio-init postgres
 
 # Tải 9 file CSV Olist từ Kaggle về data/raw/
+# (Nếu máy bạn đã có sẵn 9 file CSV Olist, chỉ cần copy vào thư mục data/raw/ — không cần tải lại!)
 python -m src.download_data
 
 # Chạy PySpark ETL nạp dữ liệu thô (chuỗi nguyên bản) lên MinIO + chạy migration yoyo
-docker compose -f docker/docker-compose.yml run --rm pyspark-etl --dataset-version kaggle_v1
+# (Hoặc trỏ trực tiếp tới thư mục CSV có sẵn bằng --input-dir <path>)
+docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --dataset-version kaggle_v1
 ```
 
 > Xem hướng dẫn chi tiết (chế độ streaming, cách đọc dữ liệu Bronze từ MinIO bằng `pandas` hoặc `PySpark` để làm EDA, và quản lý migration `yoyo`) tại [docs/PIPELINE_QUICKSTART.md](docs/PIPELINE_QUICKSTART.md).

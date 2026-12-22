@@ -1,6 +1,6 @@
 services:
   minio:
-    image: minio/minio:latest
+    image: pgsty/silo:latest
     container_name: olist_minio
     env_file:
       - ../.env
@@ -14,13 +14,13 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || mc ready local"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   minio-init:
-    image: minio/mc:latest
+    image: pgsty/mc:latest
     container_name: olist_minio_init
     depends_on:
       minio:

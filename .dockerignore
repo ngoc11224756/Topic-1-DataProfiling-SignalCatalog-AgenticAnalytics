@@ -1,0 +1,37 @@
+# Git & IDE
+.git
+.github
+.gitignore
+.pre-commit-config.yaml
+.vscode
+.idea
+
+# Local virtualenvs & caches (huge — never send to Docker daemon)
+.venv
+venv
+__pycache__
+*.py[cod]
+*$py.class
+*.egg-info
+.pytest_cache
+.ruff_cache
+.ipynb_checkpoints
+
+# Secrets (loaded at runtime via env_file, never baked into image)
+.env
+.env.*
+!.env.example
+
+# Local datasets & notebooks (mounted via volumes at runtime if needed)
+data
+sample_data
+notebooks
+docs
+*.parquet
+spark-warehouse
+metastore_db
+derby.log
+
+# OS
+.DS_Store
+Thumbs.db
