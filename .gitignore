@@ -16,6 +16,14 @@ venv/
 # Environment & secrets
 .env
 .env.*
+!.env.example
+
+# Local data, lake & PySpark artifacts
+data/
+*.parquet
+spark-warehouse/
+metastore_db/
+derby.log
 
 # OS
 .DS_Store
