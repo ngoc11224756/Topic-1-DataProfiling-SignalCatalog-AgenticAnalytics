@@ -80,7 +80,6 @@ EDA-NUL-01-078,EDA-NUL-01,products,product_width_cm,null_values,low,cần xác n
 EDA-NUL-01-079,EDA-NUL-01,products,"product_height_cm, product_length_cm, product_weight_g, product_width_cm",null_cooccur,info,cần xác nhận,4 cột thiếu ở gần như cùng 2 dòng (cùng nguyên nhân),2.0,0.006,,Đầy đủ,P2
 EDA-TYP-01-080,EDA-TYP-01,geolocation,geolocation_city,padded_string,low,cần xác nhận,1 giá trị có khoảng trắng đầu/cuối,1.0,0.0,,Hợp lệ,P2
 EDA-REL-02-081,EDA-REL-02,orders,order_id,orders_without_payments,low,cần xác nhận,1 dòng của orders không có dòng nào ở order_payments,1.0,0.001,dùng LEFT JOIN,Đầy đủ,P2
-EDA-KEY-01-082,EDA-KEY-01,order_items,,no_key,low,cần xác nhận,không có khoá đơn hay khoá ghép hai cột,,,,Duy nhất,P2
-EDA-KEY-01-083,EDA-KEY-01,geolocation,,no_key,low,cần xác nhận,không có khoá đơn hay khoá ghép hai cột,,,,Duy nhất,P2
-EDA-OLI-06-084,EDA-OLI-06,orders,order_delivered_customer_date,operational_spike,info,đặc thù tự nhiên,"tháng trễ >= 2× trung vị: 2017-11, 2018-02, 2018-03",,,tách các tháng này khi so hiệu suất giao,Độ phủ thời gian,P2
-EDA-OLI-06-085,EDA-OLI-06,orders,order_purchase_timestamp,spike_days,info,đặc thù tự nhiên,"ngày đông đơn nhất: 2017-11-24 (1,176), 2017-11-25 (499), 2017-11-27 (403), 2017-11-26 (391), 2017-11-28 (380)",,,khuyến mại (Black Friday); không coi là ngoại lai,Độ phủ thời gian,P2
+EDA-KEY-01-082,EDA-KEY-01,geolocation,,no_key,low,cần xác nhận,không có khoá đơn hay khoá ghép hai cột,,,,Duy nhất,P2
+EDA-OLI-06-083,EDA-OLI-06,orders,order_delivered_customer_date,operational_spike,info,đặc thù tự nhiên,"tháng trễ >= 2× trung vị: 2017-11, 2018-02, 2018-03",,,tách các tháng này khi so hiệu suất giao,Độ phủ thời gian,P2
+EDA-OLI-06-084,EDA-OLI-06,orders,order_purchase_timestamp,spike_days,info,đặc thù tự nhiên,"ngày đông đơn nhất: 2017-11-24 (1,176), 2017-11-25 (499), 2017-11-27 (403), 2017-11-26 (391), 2017-11-28 (380)",,,khuyến mại (Black Friday); không coi là ngoại lai,Độ phủ thời gian,P2
