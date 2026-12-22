@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Cài môi trường chạy notebook EDA trong WSL (Ubuntu), không cần winutils.
 # Chạy trong cửa sổ Ubuntu (WSL), từ thư mục dự án:
-#   cd /mnt/c/Users/thanh/VSF_T1_NguyenVanQuoc_batch5 && bash scripts/setup_wsl.sh
+#   cd /mnt/c/<path-to-repo> && bash scripts/setup_wsl.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VENV="${VENV:-$HOME/.venvs/olist}"   # venv đặt trên ổ Linux cho nhanh, không để trong /mnt/c
