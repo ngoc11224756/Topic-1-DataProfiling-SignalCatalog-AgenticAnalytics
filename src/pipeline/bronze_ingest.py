@@ -26,7 +26,7 @@ CORRUPT_RECORD_COLUMN = "_corrupt_record"
 # Only `order_reviews` has embedded newlines in quoted fields (review_comment_message).
 # Disabling `multiLine` on the other 8 tables lets Spark split large CSVs across cores.
 # Any unexpected embedded newline in another table surfaces in `_corrupt_record`
-# (and fails fast when `fail_on_corrupt=True`).
+# (and fails fast by default when `fail_on_corrupt=True`).
 MULTILINE_TABLES: frozenset[str] = frozenset({"order_reviews"})
 
 RAW_TABLES: dict[str, str] = {
@@ -187,28 +187,31 @@ def _ingest_single_table(
     target_uri: str,
     dataset_version: str,
     run_id: str,
-    fail_on_corrupt: bool = False,
+    fail_on_corrupt: bool = True,
 ) -> tuple[str, int, int, float]:
     from pyspark import StorageLevel
     from pyspark.sql import functions as F
 
     started_at = time.monotonic()
     schema = _build_all_string_schema(header_cols)
-
-    reader = (
-        spark.read.option("header", "true")
-        .option("mode", "PERMISSIVE")
-        .option("columnNameOfCorruptRecord", CORRUPT_RECORD_COLUMN)
-        .option("escape", '"')
-        .option("encoding", "UTF-8")
-    )
-    if table_name in MULTILINE_TABLES:
-        reader = reader.option("multiLine", "true")
-
-    df = reader.schema(schema).csv(str(csv_path))
-    df = _add_lineage(df, source_file=filename, dataset_version=dataset_version)
-    df.persist(StorageLevel.MEMORY_AND_DISK)
+    sc = spark.sparkContext
+    sc.setJobGroup(run_id, f"bronze:{table_name}", interruptOnCancel=True)
+    df: DataFrame | None = None
     try:
+        reader = (
+            spark.read.option("header", "true")
+            .option("mode", "PERMISSIVE")
+            .option("columnNameOfCorruptRecord", CORRUPT_RECORD_COLUMN)
+            .option("escape", '"')
+            .option("encoding", "UTF-8")
+        )
+        if table_name in MULTILINE_TABLES:
+            reader = reader.option("multiLine", "true")
+
+        df = reader.schema(schema).csv(str(csv_path))
+        df = _add_lineage(df, source_file=filename, dataset_version=dataset_version)
+        df.persist(StorageLevel.MEMORY_AND_DISK)
+
         # Reference a real CSV column alongside `_corrupt_record` so Spark's CSV
         # analyzer allows the aggregation, while computing exact counts in one pass
         # from the persisted DataFrame without re-reading Parquet from MinIO.
@@ -237,7 +240,11 @@ def _ingest_single_table(
 
         df.write.mode("overwrite").parquet(target_uri)
     finally:
-        df.unpersist()
+        if df is not None:
+            df.unpersist()
+        sc.setLocalProperty("spark.jobGroup.id", None)
+        sc.setLocalProperty("spark.job.description", None)
+        sc.setLocalProperty("spark.job.interruptOnCancel", None)
 
     elapsed_s = time.monotonic() - started_at
     logger.info(
@@ -260,7 +267,7 @@ def run_bronze_batch(
     max_workers: int = 4,
     run_id: str | None = None,
     output_dir: Path | None = None,
-    fail_on_corrupt: bool = False,
+    fail_on_corrupt: bool = True,
 ) -> dict[str, int]:
     """Ingest all 9 Olist CSVs as raw strings into MinIO `bronze/<dataset_version>/<table>/`."""
     if max_workers < 1:
@@ -324,7 +331,8 @@ def run_bronze_batch(
                 table_name, row_count, _, _ = future.result()
                 results[table_name] = row_count
         except Exception:
-            executor.shutdown(wait=False, cancel_futures=True)
+            spark.sparkContext.cancelJobGroup(active_run_id)
+            executor.shutdown(wait=True, cancel_futures=True)
             raise
         else:
             executor.shutdown(wait=True)
@@ -343,9 +351,10 @@ def run_bronze_stream(
     run_id: str | None = None,
     output_dir: Path | None = None,
     checkpoint_dir: Path | None = None,
-    fail_on_corrupt: bool = False,
+    fail_on_corrupt: bool = True,
 ) -> None:
     """Stream incoming CSV micro-batches as raw strings into MinIO Bronze Parquet."""
+    from pyspark import StorageLevel
     from pyspark.sql import functions as F
 
     if table_name not in RAW_TABLES:
@@ -410,24 +419,56 @@ def run_bronze_stream(
         .withColumn("_ingested_at", F.current_timestamp())
     )
 
+    batch_error: list[Exception] = []
+
+    def _write_micro_batch(batch_df: DataFrame, batch_id: int) -> None:
+        batch_df.persist(StorageLevel.MEMORY_AND_DISK)
+        try:
+            # Reference a real CSV column alongside `_corrupt_record` so Spark's CSV
+            # analyzer allows the aggregation before any Parquet write occurs.
+            stats = batch_df.agg(
+                F.count(F.coalesce(F.col(header_cols[0]), F.lit(""))).alias("row_count"),
+                F.sum(F.when(F.col(CORRUPT_RECORD_COLUMN).isNotNull(), 1).otherwise(0)).alias(
+                    "corrupt_count"
+                ),
+            ).collect()[0]
+            row_count = int(stats["row_count"] or 0)
+            corrupt_count = int(stats["corrupt_count"] or 0)
+
+            if corrupt_count > 0:
+                logger.warning(
+                    "[Bronze][stream] run_id=%s table=%s batch_id=%d captured %d corrupt record(s) in %s",
+                    active_run_id,
+                    table_name,
+                    batch_id,
+                    corrupt_count,
+                    CORRUPT_RECORD_COLUMN,
+                )
+                if fail_on_corrupt:
+                    err = ValueError(
+                        f"Stream table '{table_name}' batch {batch_id} contains {corrupt_count} "
+                        f"corrupt CSV record(s) (fail_on_corrupt=True); aborting write to {target_uri}."
+                    )
+                    batch_error.append(err)
+                    raise err
+
+            if row_count > 0:
+                batch_df.write.mode("append").parquet(target_uri)
+        finally:
+            batch_df.unpersist()
+
     writer = (
-        stream_df.writeStream.format("parquet")
-        .option("path", target_uri)
+        stream_df.writeStream.foreachBatch(_write_micro_batch)
         .option("checkpointLocation", checkpoint_uri)
         .outputMode("append")
     )
     query = writer.trigger(availableNow=True).start() if once else writer.start()
-    query.awaitTermination()
-
-    if once and fail_on_corrupt:
-        corrupt_count = (
-            spark.read.parquet(target_uri).filter(F.col(CORRUPT_RECORD_COLUMN).isNotNull()).count()
-        )
-        if corrupt_count > 0:
-            raise ValueError(
-                f"Stream table '{table_name}' contains {corrupt_count} corrupt CSV record(s) "
-                f"in {target_uri} (fail_on_corrupt=True)."
-            )
+    try:
+        query.awaitTermination()
+    except Exception as exc:
+        if batch_error:
+            raise batch_error[0] from exc
+        raise
 
     elapsed_s = time.monotonic() - started_at
     logger.info(

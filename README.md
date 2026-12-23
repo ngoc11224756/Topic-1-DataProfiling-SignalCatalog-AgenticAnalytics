@@ -88,6 +88,7 @@ docker compose --env-file .env -f docker/docker-compose.yml build pyspark-etl
 python -m src.download_data
 
 # Chạy PySpark ETL nạp dữ liệu thô (chuỗi nguyên bản + _corrupt_record, bóc UTF-8 BOM, nạp song song) + migration yoyo
+# (Mặc định fail-fast nếu có dòng CSV lỗi; truyền --allow-corrupt để bỏ qua và ghi vào _corrupt_record kèm WARNING)
 # (Hoặc trỏ trực tiếp tới thư mục CSV có sẵn bằng --input-dir <path>, chỉnh số luồng bằng --max-workers 4)
 docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --dataset-version kaggle_v1
 ```
