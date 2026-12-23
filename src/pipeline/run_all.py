@@ -116,10 +116,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Maximum CSV files per micro-batch in stream mode (>= 1; default: unset).",
     )
-    parser.add_argument(
+    corrupt_group = parser.add_mutually_exclusive_group()
+    corrupt_group.add_argument(
         "--fail-on-corrupt",
+        dest="fail_on_corrupt",
         action="store_true",
-        help="Fail Bronze if any CSV row is captured in _corrupt_record.",
+        default=True,
+        help="Fail Bronze if any CSV row is captured in _corrupt_record (default).",
+    )
+    corrupt_group.add_argument(
+        "--allow-corrupt",
+        dest="fail_on_corrupt",
+        action="store_false",
+        help="Allow corrupt CSV rows to be written to _corrupt_record with a WARNING instead of failing.",
     )
     parser.add_argument(
         "--on-corrupt",
@@ -144,9 +153,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     configure_logging()
-    args = parse_args()
+    args = parse_args(argv)
     if args.mode == "stream" and args.stage != "bronze":
         raise ValueError("--mode stream is only supported with --stage bronze.")
 

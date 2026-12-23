@@ -265,8 +265,12 @@ def test_run_all_and_silver_cli_parse_args(
     default_args = run_all.parse_args([])
     assert default_args.stage == "bronze"
     assert default_args.on_corrupt == "quarantine"
-    assert default_args.fail_on_corrupt is False
+    assert default_args.fail_on_corrupt is True
     assert default_args.skip_dq_log is False
+
+    allow_args = run_all.parse_args(["--stage", "bronze-silver", "--allow-corrupt"])
+    assert allow_args.stage == "bronze-silver"
+    assert allow_args.fail_on_corrupt is False
 
     silver_args = run_all.parse_args(
         [

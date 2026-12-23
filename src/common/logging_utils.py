@@ -106,7 +106,12 @@ def configure_logging(
 ) -> None:
     """Configure root logging with UTC timestamps, aligned console or JSON output, and noise filtering."""
     resolved_level = (level or os.getenv("LOG_LEVEL", "INFO")).strip().upper()
-    numeric_level = getattr(logging, resolved_level, logging.INFO)
+    candidate = getattr(logging, resolved_level, logging.INFO)
+    numeric_level = (
+        candidate
+        if isinstance(candidate, int) and not isinstance(candidate, bool)
+        else logging.INFO
+    )
     resolved_fmt = (log_format or os.getenv("LOG_FORMAT", "pretty")).strip().lower()
 
     root = logging.getLogger()

@@ -23,7 +23,7 @@ Raw CSVs (data/raw/)
 
 ### Nguyên tắc thiết kế chính
 - **Bronze giữ nguyên chuỗi thô (`StringType`):** Không tự động ép kiểu khi nạp CSV để tránh việc ngày/số bị lỗi trong bộ dữ liệu cài sẵn $N$ lỗi bị biến thành `NULL` âm thầm.
-- **Có 4 cột kỹ thuật ở Bronze:** 3 cột truy vết nguồn (lineage: `_source_file`, `_dataset_version`, `_ingested_at`) và cột `_corrupt_record` (`mode="PERMISSIVE"`, giữ lại và ghi log cảnh báo các dòng CSV sai cấu trúc thay vì âm thầm xóa).
+- **Có 4 cột kỹ thuật ở Bronze:** 3 cột truy vết nguồn (lineage: `_source_file`, `_dataset_version`, `_ingested_at`) và cột `_corrupt_record` (`mode="PERMISSIVE"`). **Mặc định pipeline sẽ dừng ngay (fail-fast)** trước khi ghi Parquet nếu phát hiện dòng CSV sai cấu trúc (`corrupt_count > 0`) để không làm bẩn tầng Bronze/Silver; có thể truyền `--allow-corrupt` khi cần chạy thử hoặc khảo sát dữ liệu bẩn (sẽ ghi log `WARNING` và lưu nguyên dòng lỗi vào `_corrupt_record`).
 - **Kiểm tra schema & tối ưu hiệu năng Spark/Docker:** Tự động bóc **UTF-8 BOM** (`product_category_name_translation.csv`), kiểm tra đủ cột bắt buộc (`EXPECTED_COLUMNS`) fail-fast trước khi chạy Spark, chỉ bật `multiLine=true` cho `order_reviews` để 8 bảng còn lại đọc phân mảnh trên nhiều nhân, nạp song song 9 bảng (`--max-workers`), bật **S3A Magic Committer**, tối ưu PostgreSQL JDBC (`reWriteBatchedInserts=true`, `fetchsize=10000`), và nhúng sẵn 3 gói JAR (`postgresql`, `hadoop-aws`, `spark-hadoop-cloud`) vào `/opt/spark/jars/` để khởi động nhanh và chạy offline.
 - **Phân phiên bản dữ liệu trên MinIO (`dataset_version`):** Khi nhận bộ dữ liệu đánh giá cài sẵn lỗi (ví dụ `eval_v1`), chỉ cần đổi `--dataset-version eval_v1` mà không ghi đè bản gốc `kaggle_v1`.
 - **PostgreSQL chỉ phục vụ tầng Gold + DQ:** Quản lý schema bằng **`yoyo-migrations`**, cấp quyền chỉ đọc (`agent_reader`) cho Agent M4.
@@ -83,10 +83,12 @@ python -m src.download_data
 docker compose --env-file .env -f docker/docker-compose.yml build pyspark-etl
 
 # Chế độ batch: nạp song song toàn bộ 9 file CSV vào s3a://olist-lake/bronze/kaggle_v1/
+# (Mặc định fail-fast khi có dòng CSV lỗi; thêm --allow-corrupt để ghi nhận vào _corrupt_record kèm WARNING)
 # (Có thể chỉnh số luồng bằng --max-workers 4 hoặc đổi thư mục CSV bằng --input-dir <đường-dẫn>)
 docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --dataset-version kaggle_v1
 
 # Chế độ streaming (mô phỏng micro-batch từ thư mục landing; mặc định availableNow không giới hạn số file/batch)
+# (Kiểm tra _corrupt_record trước khi ghi Parquet qua foreachBatch; thêm --allow-corrupt nếu muốn cho phép dòng lỗi)
 # (Có thể thêm --max-files-per-trigger N khi chạy cùng --continuous để giới hạn kích thước mỗi micro-batch)
 docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --mode stream --stream-table orders --landing-dir data/lake/landing/orders
 ```
@@ -163,7 +165,7 @@ python -m src.common.db
 Bộ test trong `tests/` gồm 4 file:
 - **`tests/test_config_and_spark_helpers.py`:** Unit test thuần Python kiểm tra cấu hình Spark/S3A Magic Committer, `SPARK_SHUFFLE_PARTITIONS`, tham số PostgreSQL JDBC (`reWriteBatchedInserts`, `fetchsize`), transaction đơn ghi batch DQ (`complete_pipeline_run`, `log_dq_checks_batch`), tách **UTF-8 BOM** và kiểm tra schema contract (`EXPECTED_COLUMNS`). Chạy rất nhanh trên máy cục bộ và trực tiếp trên GitHub Actions CI (không cần cài `pyspark`).
 - **`tests/test_silver_helpers.py`:** Unit test thuần Python kiểm tra hằng số tầng Silver (bảng bỏ dấu tiếng Bồ gồm `º`/`ª`, 2 danh mục thiếu, sửa 5 typo tiếng Anh, hộp bao Brazil gồm đảo Fernando de Noronha, `SilverConfig`, `resolve_layer_uri`, `SilverRunReport`, DQ logging `SUCCESS`/`FAILED`, tham số CLI `--stage` / `--skip-dq-log` / `--max-records-per-file`, formatter log và bảng ASCII). Chạy trực tiếp trên CI không cần `pyspark`.
-- **`tests/test_bronze_ingest.py`:** Integration test chạy **PySpark thật** trên bộ CSV giả lập tạo động trong `tmp_path` (nạp batch song song đủ 9 bảng, bóc BOM, giữ xuống dòng `order_reviews`, giữ nguyên chuỗi thô `"BAD_PRICE"`, bắt dòng lỗi vào `_corrupt_record`, cột lineage, và streaming `availableNow`). Không phụ thuộc `.env`, MinIO hay PostgreSQL.
+- **`tests/test_bronze_ingest.py`:** Integration test chạy **PySpark thật** trên bộ CSV giả lập tạo động trong `tmp_path` (nạp batch song song đủ 9 bảng, bóc BOM, giữ xuống dòng `order_reviews`, giữ nguyên chuỗi thô `"BAD_PRICE"`, mặc định fail-fast khi gặp dòng lỗi và `--allow-corrupt` lưu vào `_corrupt_record`, kiểm tra CLI `run_all.main()` mặc định fail khi có dòng lỗi, cột lineage, và streaming `availableNow` kiểm tra trước khi ghi qua `foreachBatch`). Không phụ thuộc `.env`, MinIO hay PostgreSQL.
 - **`tests/test_silver_clean.py`:** Integration test chạy **PySpark thật** (bật Spark 4 ANSI mode) kiểm tra toàn bộ 8 bảng Silver, quarantine `_corrupt_record` và NULL-PK, cờ orphan FK liên bảng, lỗi schema contract, vòng đời DQ `RUNNING` → `FAILED` khi crash giữa chừng, tương thích ngược khi Bronze không có `_corrupt_record`, chế độ `--on-corrupt fail`, khử trùng PK, không join fan-out, tính giao trễ theo `DATE`, `payment_sequential` thiếu số `1`, `review_id` dùng chung/mượn và tính idempotent khi chạy lại.
 
 ### A. Kiểm tra lint, format & chạy unit test cục bộ (`.venv`)
