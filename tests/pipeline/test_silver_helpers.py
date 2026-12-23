@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from src.common.config import Settings
+from src.pipeline import run_all, silver_clean
 from src.pipeline.silver import (
     BRAZIL_LAT_MAX,
     BRAZIL_LAT_MIN,
@@ -22,7 +23,11 @@ from src.pipeline.silver import (
     SilverRunContext,
     SilverRunReport,
     SilverTableStats,
+    build_silver_dq_checks,
     canonicalize_category_en,
+    dq_logging,
+    fail_silver_dq_run,
+    log_silver_dq_to_postgres,
     resolve_layer_uri,
 )
 from src.pipeline.silver.helpers import log_table_stats, table_status_badge
@@ -185,3 +190,127 @@ def test_silver_report_serialization_and_status_escalation(
 
     levels = [r.levelname for r in caplog.records[-3:]]
     assert levels == ["INFO", "WARNING", "ERROR"]
+
+
+def test_silver_dq_checks_and_lifecycle(
+    monkeypatch: pytest.MonkeyPatch,
+    make_settings: Callable[..., Settings],
+) -> None:
+    cfg = make_settings(dataset_version="kaggle_v1")
+    stats = SilverTableStats("orders", 10, 1, 1, 1, 7, 0, 2, 3, 1.2)
+    report = SilverRunReport(
+        run_id="silver_test_01",
+        dataset_version="test_v1",
+        bronze_base_uri="file:///tmp/bronze",
+        silver_base_uri="file:///tmp/silver",
+        tables={"orders": stats},
+        total_elapsed_s=2.3,
+    )
+    by_rule = {str(c["rule_name"]): c for c in build_silver_dq_checks(stats)}
+    assert by_rule["bronze_corrupt_records"]["passed"] is False
+    assert by_rule["null_primary_key"]["passed"] is False
+    assert by_rule["type_cast_errors"]["passed"] is True
+    assert by_rule["orphan_foreign_keys"]["failed_row_count"] == 2
+
+    recorded_starts: list[dict[str, Any]] = []
+    recorded_completions: list[dict[str, Any]] = []
+    monkeypatch.setattr(dq_logging, "start_pipeline_run", lambda **kw: recorded_starts.append(kw))
+
+    def _fake_complete(**kw: Any) -> int:
+        recorded_completions.append(kw)
+        return len(kw.get("checks", ()))
+
+    monkeypatch.setattr(dq_logging, "complete_pipeline_run", _fake_complete)
+
+    assert log_silver_dq_to_postgres(report, settings=cfg) == 5
+    assert len(recorded_starts) == 1
+    assert recorded_completions[0]["status"] == "SUCCESS"
+    assert recorded_completions[0]["orders_count"] == 7
+    assert len(recorded_completions[0]["checks"]) == 5
+
+
+def test_fail_silver_dq_run_records_partial_checks_and_never_masks_error(
+    monkeypatch: pytest.MonkeyPatch,
+    make_settings: Callable[..., Settings],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    cfg = make_settings(dataset_version="kaggle_v1")
+    partial = {
+        "dim_geolocation": SilverTableStats("dim_geolocation", 10, 0, 0, 0, 10, 0, 0, 0, 0.4)
+    }
+    recorded: list[dict[str, Any]] = []
+
+    def _fake_complete(**kw: Any) -> int:
+        recorded.append(kw)
+        return len(kw.get("checks", ()))
+
+    monkeypatch.setattr(dq_logging, "complete_pipeline_run", _fake_complete)
+
+    fail_silver_dq_run(
+        run_id="silver_fail_01",
+        error=ValueError("x" * 2500),
+        partial_tables=partial,
+        elapsed_s=1.5,
+        settings=cfg,
+    )
+    assert recorded[0]["status"] == "FAILED"
+    assert len(recorded[0]["checks"]) == 5
+    assert len(recorded[0]["notes"]) == 2000
+    assert "ValueError" in recorded[0]["notes"]
+
+    def _boom(**_: Any) -> int:
+        raise RuntimeError("pg down")
+
+    monkeypatch.setattr(dq_logging, "complete_pipeline_run", _boom)
+    with caplog.at_level(logging.WARNING):
+        fail_silver_dq_run(
+            run_id="silver_fail_02",
+            error=ValueError("original"),
+            partial_tables=partial,
+            elapsed_s=2.0,
+            settings=cfg,
+        )
+    assert any("pg down" in rec.getMessage() for rec in caplog.records)
+
+
+def test_run_all_and_silver_cli_parse_args(
+    monkeypatch: pytest.MonkeyPatch,
+    make_settings: Callable[..., Settings],
+) -> None:
+    cfg = make_settings(dataset_version="kaggle_v1")
+    monkeypatch.setattr(run_all, "get_settings", lambda: cfg)
+    monkeypatch.setattr(silver_clean, "get_settings", lambda: cfg)
+
+    default_args = run_all.parse_args([])
+    assert default_args.stage == "bronze"
+    assert default_args.on_corrupt == "quarantine"
+    assert default_args.fail_on_corrupt is True
+    assert default_args.skip_dq_log is False
+
+    allow_args = run_all.parse_args(["--stage", "bronze-silver", "--allow-corrupt"])
+    assert allow_args.stage == "bronze-silver"
+    assert allow_args.fail_on_corrupt is False
+
+    silver_args = run_all.parse_args(
+        [
+            "--stage",
+            "silver",
+            "--on-corrupt",
+            "fail",
+            "--skip-dq-log",
+            "--max-records-per-file",
+            "50000",
+        ]
+    )
+    assert silver_args.stage == "silver"
+    assert silver_args.on_corrupt == "fail"
+    assert silver_args.skip_dq_log is True
+    assert silver_args.max_records_per_file == 50000
+
+    both_args = run_all.parse_args(["--stage", "bronze-silver", "--fail-on-corrupt"])
+    assert both_args.stage == "bronze-silver"
+    assert both_args.fail_on_corrupt is True
+
+    cli_args = silver_clean.parse_args(["--skip-dq-log", "--max-records-per-file", "100000"])
+    assert cli_args.skip_dq_log is True
+    assert cli_args.max_records_per_file == 100000

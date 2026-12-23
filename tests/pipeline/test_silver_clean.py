@@ -774,3 +774,55 @@ def test_run_silver_schema_contract_violation_raises(
             bronze_base_uri=str(bronze_dir),
             silver_base_uri=str(silver_dir),
         )
+
+
+def test_run_silver_dq_lifecycle_tracks_running_to_failed_on_crash(
+    spark: Any,
+    tmp_path: Path,
+    make_settings: Callable[..., Settings],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.pipeline.silver import dq_logging
+
+    cfg = make_settings()
+    bronze_dir = tmp_path / "bronze_dq_crash"
+    silver_dir = tmp_path / "silver_dq_crash"
+    _write_synthetic_bronze(spark, bronze_dir, include_corrupt_col=True)
+
+    events: list[tuple[str, dict[str, Any]]] = []
+
+    def _fake_start(**kw: Any) -> None:
+        events.append(("start", kw))
+
+    def _fake_complete(**kw: Any) -> int:
+        events.append(("complete", kw))
+        return len(kw.get("checks", ()))
+
+    monkeypatch.setattr(dq_logging, "start_pipeline_run", _fake_start)
+    monkeypatch.setattr(dq_logging, "complete_pipeline_run", _fake_complete)
+
+    with pytest.raises(ValueError, match="corrupt Bronze record"):
+        run_silver(
+            spark,
+            dataset_version="test_v1",
+            settings=cfg,
+            bronze_base_uri=str(bronze_dir),
+            silver_base_uri=str(silver_dir),
+            on_corrupt="fail",
+            log_dq=True,
+            run_id="silver_crash_test",
+        )
+
+    assert [name for name, _ in events] == ["start", "complete"]
+    assert events[0][1]["run_id"] == "silver_crash_test"
+    completion = events[1][1]
+    assert completion["run_id"] == "silver_crash_test"
+    assert completion["status"] == "FAILED"
+    assert "ValueError" in completion["notes"]
+    completed_tables = {str(chk["target_table"]) for chk in completion["checks"]}
+    assert {
+        "silver.dim_geolocation",
+        "silver.customers",
+        "silver.sellers",
+        "silver.products",
+    }.issubset(completed_tables)
