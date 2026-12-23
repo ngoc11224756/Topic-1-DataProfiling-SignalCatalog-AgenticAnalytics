@@ -95,9 +95,28 @@ docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl
 
 *(Chạy thử nhanh với dữ liệu mẫu `sample_data/` mà không cần tải Kaggle: thêm cờ `--sample --dataset-version sample_v1`.)*
 
+### Bước 5: Chạy tầng Silver (làm sạch Bronze Parquet → Silver Parquet trên MinIO)
+Tầng Silver kiểm tra schema contract của Bronze, ép kiểu an toàn bằng Spark 4 `try_cast`, khử trùng PK xác định, chuẩn hóa địa lý (null tọa độ ngoài Brazil trừ Fernando de Noronha trước khi bỏ trùng và tính trung vị; giữ cột `city` gốc + `city_norm` bỏ dấu không khoảng trắng), giữ `NULL` kèm cờ `is_category_missing` cho 610 sản phẩm thiếu danh mục (Gold hiển thị `'unknown'`), tách riêng `_quarantine/` cho cả dòng `_corrupt_record` và NULL-PK, gắn các cờ **không chồng nhau** theo quyết định họp M2 23/12 (`has_timestamp_anomaly` vs `is_approval_logged_late` vs `has_status_date_conflict`; `is_installment_interest_overpay` vs `has_payment_mismatch`; giữ đủ 64 dòng `has_review_before_purchase`; không lọc theo `as_of_date`, không nối `order_reviews` vào `orders`, không gộp đơn tách giỏ 10 phút) và ghi 8 bảng chuẩn hóa vào `s3a://olist-lake/silver/<dataset_version>/` (`dim_geolocation`, `customers`, `sellers`, `products`, `order_items`, `order_payments`, `order_reviews`, `orders`) với `maxRecordsPerFile`, kèm `_silver_manifest/` trên MinIO và ghi log kiểm toán vào PostgreSQL `dq.pipeline_runs` / `dq.dq_check_results` (tắt bằng `--skip-dq-log`).
+
+```powershell
+# Chạy riêng tầng Silver (mặc định chạy yoyo migration 002_dq_tables.sql và ghi DQ audit vào Postgres)
+docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --stage silver --dataset-version kaggle_v1
+
+# Chạy Silver chỉ ghi Parquet/manifest lên MinIO (bỏ qua Postgres DQ logging)
+docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --stage silver --dataset-version kaggle_v1 --skip-dq-log
+
+# Hoặc chạy liên hoàn Bronze -> Silver
+docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --stage bronze-silver --dataset-version kaggle_v1
+
+# Hoặc gọi trực tiếp module silver_clean (--on-corrupt fail, --max-records-per-file, --skip-dq-log)
+docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoint python pyspark-etl -m src.pipeline.silver_clean --dataset-version kaggle_v1 --on-corrupt fail --max-records-per-file 250000
+```
+
+> **Biến môi trường tùy chọn (tuning & logging, xem `.env.example`):** `SPARK_SHUFFLE_PARTITIONS` (mặc định `8`), `SPARK_LOG_LEVEL` (mặc định `ERROR` để giảm log nhiễu của Spark JVM), `LOG_FORMAT=pretty|json` (mặc định `pretty`), `LOG_LEVEL=INFO`.
+
 ---
 
-## 4. Cách thành viên đọc dữ liệu Bronze từ MinIO để làm EDA (M1)
+## 4. Cách thành viên đọc dữ liệu Bronze / Silver từ MinIO để làm EDA (M1)
 
 ### Cách A — Đọc bằng `pandas` (đọc credential từ `.env`, không cần cài Java/Spark)
 ```python
@@ -129,6 +148,10 @@ spark = get_spark("m1-eda")
 
 orders_df = spark.read.parquet(cfg.lake_uri("bronze", "orders", dataset_version="kaggle_v1"))
 orders_df.show(5)
+
+# Đọc bảng Silver đã chuẩn hóa (thay "bronze" bằng "silver")
+silver_orders_df = spark.read.parquet(cfg.lake_uri("silver", "orders", dataset_version="kaggle_v1"))
+silver_orders_df.show(5)
 ```
 
 ---
@@ -145,25 +168,32 @@ python -m src.common.db
 
 ## 6. Chạy kiểm thử tự động (`pytest`) & Kiểm tra code (`ruff`)
 
-Bộ test trong `tests/` gồm 2 file:
-- **`tests/test_config_and_spark_helpers.py`:** Unit test thuần Python kiểm tra cấu hình Spark/S3A Magic Committer, tham số PostgreSQL JDBC (`reWriteBatchedInserts`, `fetchsize`), tách **UTF-8 BOM** và kiểm tra schema contract (`EXPECTED_COLUMNS`). Chạy rất nhanh trên máy cục bộ và trực tiếp trên GitHub Actions CI (không cần cài `pyspark`).
-- **`tests/test_bronze_ingest.py`:** Integration test chạy **PySpark thật** trên bộ CSV giả lập tạo động trong `tmp_path` (nạp batch song song đủ 9 bảng, bóc BOM, giữ xuống dòng `order_reviews`, giữ nguyên chuỗi thô `"BAD_PRICE"`, mặc định fail-fast khi gặp dòng lỗi và `--allow-corrupt` lưu vào `_corrupt_record`, kiểm tra CLI `run_all.main()` mặc định fail khi có dòng lỗi, cột lineage, và streaming `availableNow` kiểm tra trước khi ghi qua `foreachBatch`). Không phụ thuộc `.env`, MinIO hay PostgreSQL.
+Bộ test gồm `tests/test_profiling.py` (unit test thuần Python cho bước nạp `dq.eda_*`) và 4 file trong `tests/pipeline/` (dùng chung fixture `spark` và `make_settings` trong `tests/pipeline/conftest.py`):
+- **`tests/pipeline/test_config_and_spark_helpers.py`:** Unit test thuần Python kiểm tra cấu hình Spark/S3A Magic Committer, `SPARK_SHUFFLE_PARTITIONS`, tham số PostgreSQL JDBC (`reWriteBatchedInserts`, `fetchsize`), transaction đơn ghi batch DQ (`complete_pipeline_run`, `log_dq_checks_batch`, `finish_pipeline_run`, `log_dq_check`), tách **UTF-8 BOM**, schema contract (`EXPECTED_COLUMNS`), formatter pretty/JSON và bảng ASCII. Chạy rất nhanh trên máy cục bộ và trực tiếp trên GitHub Actions CI (không cần cài `pyspark`).
+- **`tests/pipeline/test_silver_helpers.py`:** Unit test thuần Python kiểm tra hằng số tầng Silver (bảng bỏ dấu tiếng Bồ gồm `º`/`ª`, 2 danh mục thiếu, sửa 5 typo tiếng Anh, hộp bao Brazil gồm đảo Fernando de Noronha, `SilverConfig`, `SilverRunContext`, `resolve_layer_uri`, `SilverRunReport`, leo thang log level, DQ logging `SUCCESS`/`FAILED`, tham số CLI `--stage` / `--skip-dq-log` / `--max-records-per-file`). Chạy trực tiếp trên CI không cần `pyspark`.
+- **`tests/pipeline/test_bronze_ingest.py`:** Integration test chạy **PySpark thật** trên bộ CSV giả lập tạo động trong `tmp_path` (nạp batch song song đủ 9 bảng, bóc BOM, giữ xuống dòng `order_reviews`, giữ nguyên chuỗi thô `"BAD_PRICE"`, mặc định fail-fast khi gặp dòng lỗi và `--allow-corrupt` lưu vào `_corrupt_record`, kiểm tra CLI `run_all.main()` mặc định fail khi có dòng lỗi, cột lineage, và streaming `availableNow` kiểm tra trước khi ghi qua `foreachBatch`). Không phụ thuộc `.env`, MinIO hay PostgreSQL.
+- **`tests/pipeline/test_silver_clean.py`:** Integration test chạy **PySpark thật** (bật Spark 4 ANSI mode) kiểm tra toàn bộ 8 bảng Silver, quarantine `_corrupt_record` và NULL-PK, cờ orphan FK liên bảng, lỗi schema contract, vòng đời DQ `RUNNING` → `FAILED` khi crash giữa chừng, tương thích ngược khi Bronze không có `_corrupt_record`, chế độ `--on-corrupt fail`, khử trùng PK, không join fan-out, tính giao trễ theo `DATE`, `payment_sequential` thiếu số `1`, `review_id` dùng chung/mượn và tính idempotent khi chạy lại.
 
 ### A. Kiểm tra lint, format & chạy unit test cục bộ (`.venv`)
 ```powershell
 # Windows PowerShell
 .\.venv\Scripts\ruff.exe check .
 .\.venv\Scripts\ruff.exe format --check .
-.\.venv\Scripts\pytest.exe -v
+.\.venv\Scripts\pytest.exe -v                                     # Toàn bộ test
+.\.venv\Scripts\pytest.exe tests/pipeline -v                      # Chỉ nhóm test pipeline
+.\.venv\Scripts\pytest.exe tests/pipeline/test_silver_helpers.py -v
+.\.venv\Scripts\pytest.exe -k "shuffle_partitions or dq_lifecycle" -v
 
 # macOS / Linux (khi đã kích hoạt .venv)
 # ruff check . && ruff format --check . && pytest -v
 ```
-> **Lưu ý:** Trên **GitHub Actions CI** (chỉ cài `.[dev]`, không có `pyspark`) hoặc trên **Windows host** (chưa đặt `HADOOP_HOME` / `winutils.exe` để ghi Parquet cục bộ), file `tests/test_bronze_ingest.py` sẽ **tự động skip an toàn** kèm thông báo hướng dẫn chạy trong Docker.
+> **Lưu ý:** Trên **GitHub Actions CI** (chỉ cài `.[dev]`, không có `pyspark`) hoặc trên **Windows host** (chưa đặt `HADOOP_HOME` / `winutils.exe` để ghi Parquet cục bộ), các file `tests/pipeline/test_bronze_ingest.py` và `tests/pipeline/test_silver_clean.py` sẽ **tự động skip an toàn** kèm thông báo hướng dẫn chạy trong Docker.
 
 ### B. Chạy toàn bộ test (unit test + PySpark thật) trong Docker Linux
 ```powershell
 docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoint pytest pyspark-etl -v
+# Hoặc chỉ chạy nhóm test pipeline / một file cụ thể:
+docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoint pytest pyspark-etl tests/pipeline -v
 ```
 > Thư mục `tests/` đã được bind-mount vào `/app/tests` trong `docker-compose.yml`, nên khi bạn sửa hoặc thêm test mới **không cần rebuild image** (chỉ cần chạy lại lệnh `build pyspark-etl` khi thay đổi `docker/Dockerfile.pyspark`).
 
