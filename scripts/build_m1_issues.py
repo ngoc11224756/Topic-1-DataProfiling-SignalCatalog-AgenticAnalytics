@@ -38,6 +38,14 @@ CONFIRMED = {
 }
 
 
+# Cách xử lý nhóm chốt sau notebook, ghi đè cột action. Khoá "kiểm tra@cột" hoặc "kiểm tra".
+MEET2 = "họp nhóm 23/12"
+DECIDED = {
+    "time_order@order_approved_at, order_delivered_carrier_date": "vẫn tính vào chỉ số; gắn cờ is_approval_logged_late",
+    "time_order": "gắn cờ has_timestamp_anomaly, loại khỏi chỉ số thời gian, không xoá",
+}
+
+
 # Các loại kiểm tra nói cùng một chuyện, gộp thành một vấn đề
 MERGE = {"edge_no_delivered": "sparse_month"}
 
@@ -103,7 +111,12 @@ def details(T):
 
 def main():
     L = pd.read_csv(RES / "issues.csv")
-    L["src"] = [confirm_src(r) for r in L.itertuples()]
+    dec = [DECIDED.get(f"{r.check}@{r.column}") or DECIDED.get(r.check) for r in L.itertuples()]
+    L["action"] = [d or a for d, a in zip(dec, L.action)]
+    L["src"] = [
+        "; ".join(x for x in (confirm_src(r), MEET2 if d else "") if x)
+        for r, d in zip(L.itertuples(), dec)
+    ]
     L["group"] = L.check.replace(MERGE)
     keep = L.priority_final.isin(["P0", "P1"]) | L.n2_conclusion.notna() | (L.src != "")
     rest = L[~keep]
