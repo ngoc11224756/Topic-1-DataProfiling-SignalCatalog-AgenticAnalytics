@@ -25,6 +25,11 @@ from src.pipeline.silver.dimensions import (
     build_products,
     build_sellers,
 )
+from src.pipeline.silver.dq_logging import (
+    complete_silver_dq_run,
+    fail_silver_dq_run,
+    start_silver_dq_run,
+)
 from src.pipeline.silver.facts import (
     build_order_items,
     build_order_payments,
@@ -52,6 +57,7 @@ def run_silver(
     max_shipping_limit_days: int = DEFAULT_MAX_SHIPPING_LIMIT_DAYS,
     max_records_per_file: int = DEFAULT_MAX_RECORDS_PER_FILE,
     silver_config: SilverConfig | None = None,
+    log_dq: bool = False,
     run_id: str | None = None,
 ) -> SilverRunReport:
     """Transform all 9 Bronze Parquet tables into 8 canonical Silver Parquet tables."""
@@ -93,6 +99,15 @@ def run_silver(
     products_id_lookup: DataFrame | None = None
     sellers_id_lookup: DataFrame | None = None
     orders_typed: DataFrame | None = None
+    dq_run_started = False
+
+    if log_dq:
+        start_silver_dq_run(
+            run_id=ctx.run_id,
+            dataset_version=ctx.dataset_version,
+            settings=cfg,
+        )
+        dq_run_started = True
 
     try:
         # 1. dim_geolocation (built first so customers & sellers can broadcast-check zip matches).
@@ -155,6 +170,20 @@ def run_silver(
             total_elapsed_s=time.monotonic() - started_at,
         )
         write_manifest(spark, report, f"{ctx.resolved_silver_base}/{SILVER_MANIFEST_NAME}")
+
+        if dq_run_started:
+            complete_silver_dq_run(report, settings=cfg)
+            dq_run_started = False
+    except Exception as exc:
+        if dq_run_started:
+            fail_silver_dq_run(
+                run_id=ctx.run_id,
+                error=exc,
+                partial_tables=table_stats,
+                elapsed_s=time.monotonic() - started_at,
+                settings=cfg,
+            )
+        raise
     finally:
         for df in (geo_zip_lookup, sellers_id_lookup, products_id_lookup, orders_typed):
             if df is not None:

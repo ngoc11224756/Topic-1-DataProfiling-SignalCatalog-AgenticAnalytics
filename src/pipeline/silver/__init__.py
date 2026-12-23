@@ -27,6 +27,13 @@ from src.pipeline.silver.config import (
     canonicalize_category_en,
     resolve_layer_uri,
 )
+from src.pipeline.silver.dq_logging import (
+    build_silver_dq_checks,
+    complete_silver_dq_run,
+    fail_silver_dq_run,
+    log_silver_dq_to_postgres,
+    start_silver_dq_run,
+)
 from src.pipeline.silver.runner import run_silver
 
 __all__ = [
@@ -53,7 +60,12 @@ __all__ = [
     "SilverRunContext",
     "SilverRunReport",
     "SilverTableStats",
+    "build_silver_dq_checks",
     "canonicalize_category_en",
+    "complete_silver_dq_run",
+    "fail_silver_dq_run",
+    "log_silver_dq_to_postgres",
     "resolve_layer_uri",
     "run_silver",
+    "start_silver_dq_run",
 ]
