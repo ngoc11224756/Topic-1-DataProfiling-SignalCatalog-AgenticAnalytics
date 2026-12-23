@@ -1,0 +1,311 @@
+"""Reusable PySpark cleaning, schema validation, quarantine, and I/O helpers."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from src.common.logging_utils import get_logger
+from src.pipeline.bronze_ingest import CORRUPT_RECORD_COLUMN
+from src.pipeline.silver.config import (
+    DEFAULT_MAX_RECORDS_PER_FILE,
+    DIACRITIC_FROM,
+    DIACRITIC_TO,
+    HIDDEN_MISSING_TOKENS,
+    SilverTableStats,
+)
+
+if TYPE_CHECKING:
+    from pyspark.sql import Column, DataFrame, SparkSession
+
+logger = get_logger(__name__)
+
+
+def clean_nullable_string(col_name: str) -> Column:
+    from pyspark.sql import functions as F
+
+    trimmed = F.trim(F.regexp_replace(F.col(col_name), r"[\r\n\t]+", " "))
+    return F.when(trimmed != "", trimmed)
+
+
+def clean_review_text(col_name: str) -> tuple[Column, Column]:
+    from pyspark.sql import functions as F
+
+    raw_trimmed = F.trim(F.col(col_name))
+    normalized = F.regexp_replace(raw_trimmed, r"^[\s\r\n\t]+|[\s\r\n\t]+$", "")
+    is_hidden_missing = (
+        normalized.isNull() | (normalized == "") | F.lower(normalized).isin(*HIDDEN_MISSING_TOKENS)
+    )
+    cleaned = F.when(~is_hidden_missing, normalized)
+    had_hidden_missing = F.coalesce(F.col(col_name).isNotNull() & cleaned.isNull(), F.lit(False))
+    return cleaned, had_hidden_missing
+
+
+def normalize_zip(col_name: str) -> tuple[Column, Column]:
+    from pyspark.sql import functions as F
+
+    trimmed = clean_nullable_string(col_name)
+    zip_clean = F.when(trimmed.rlike(r"^[0-9]{1,5}$"), F.lpad(trimmed, 5, "0")).otherwise(trimmed)
+    has_invalid_zip = F.coalesce(
+        zip_clean.isNull() | ~zip_clean.rlike(r"^[0-9]{5}$"),
+        F.lit(True),
+    )
+    return zip_clean, has_invalid_zip
+
+
+def normalize_city(col_name: str, strip_state_suffix: bool = True) -> tuple[Column, Column]:
+    """Normalize Brazilian city names: diacritics, ordinal º/ª, punctuation, state suffix."""
+    from pyspark.sql import functions as F
+
+    raw_trimmed = clean_nullable_string(col_name)
+    c = F.lower(raw_trimmed)
+    c = F.regexp_replace(c, "&oacute;", "o")
+    c = F.regexp_replace(c, "%26apos%3b", " ")
+    c = F.regexp_replace(c, "&apos;", " ")
+    if strip_state_suffix:
+        c = F.regexp_replace(c, r"\s*[/\\,].*$", "")
+    c = F.translate(c, DIACRITIC_FROM, DIACRITIC_TO)
+    c = F.regexp_replace(c, r"['`´\-\.\*\(\)]", " ")
+    c = F.regexp_replace(c, r"[^a-z0-9 ]", "")
+    c = F.trim(F.regexp_replace(c, r"\s+", " "))
+    city_clean = F.when(
+        c.isNotNull()
+        & (c != "")
+        & ~c.rlike(r"^[0-9]+$")
+        & (c != "cidade")
+        & ~c.isin(*HIDDEN_MISSING_TOKENS),
+        c,
+    )
+    has_invalid_city = F.coalesce(raw_trimmed.isNotNull() & city_clean.isNull(), F.lit(False))
+    return city_clean, has_invalid_city
+
+
+def validate_required_columns(
+    df: DataFrame,
+    table_name: str,
+    required_columns: tuple[str, ...],
+) -> None:
+    """Fail fast with a clear schema contract error if Bronze is missing expected columns."""
+    missing = [col for col in required_columns if col not in df.columns]
+    if missing:
+        raise ValueError(
+            f"[Silver] Schema contract violation for Bronze table '{table_name}': "
+            f"missing required column(s): {missing}. Present columns: {df.columns}"
+        )
+
+
+def quarantine_null_pk(
+    df: DataFrame,
+    table_name: str,
+    pk_cols: list[str],
+    quarantine_uri: str,
+    on_corrupt: str,
+) -> tuple[DataFrame, int]:
+    """Isolate rows with NULL primary key columns instead of silently collapsing them in dedup."""
+    from functools import reduce
+    from operator import or_
+
+    from pyspark.sql import functions as F
+
+    null_pk_cond = reduce(or_, [F.col(col).isNull() for col in pk_cols])
+    null_pk_df = df.filter(null_pk_cond)
+    null_pk_count = int(null_pk_df.count())
+    if null_pk_count > 0:
+        if on_corrupt == "fail":
+            raise ValueError(
+                f"[Silver] Table '{table_name}' contains {null_pk_count} row(s) with NULL "
+                f"primary key column(s) {pk_cols}."
+            )
+        logger.warning(
+            "[Silver] table=%s quarantining %d NULL-PK row(s) -> %s",
+            table_name,
+            null_pk_count,
+            quarantine_uri,
+        )
+        (null_pk_df.write.mode("overwrite").option("compression", "snappy").parquet(quarantine_uri))
+        return df.filter(~null_pk_cond), null_pk_count
+    return df, 0
+
+
+def dedup_by_pk(
+    df: DataFrame,
+    pk_cols: list[str],
+    order_exprs: list[Column],
+) -> DataFrame:
+    """Deterministically deduplicate by PK, preferring latest `_ingested_at` then tie-breakers."""
+    from pyspark.sql import Window
+    from pyspark.sql import functions as F
+
+    full_order: list[Column] = []
+    if "_ingested_at" in df.columns:
+        full_order.append(F.col("_ingested_at").desc_nulls_last())
+    full_order.extend(order_exprs)
+
+    # Append deterministic fallback tie-breakers across remaining non-PK columns.
+    excluded = set(pk_cols) | {"_ingested_at", "_source_file", "_dataset_version"}
+    for col_name in sorted(df.columns):
+        if col_name not in excluded:
+            full_order.append(F.col(col_name).asc_nulls_last())
+
+    window = Window.partitionBy(*pk_cols).orderBy(*full_order)
+    return (
+        df.withColumn("_pk_rn", F.row_number().over(window))
+        .filter(F.col("_pk_rn") == 1)
+        .drop("_pk_rn")
+    )
+
+
+def add_lineage(
+    df: DataFrame,
+    dataset_version: str,
+    run_id: str,
+    processed_at_iso: str,
+) -> DataFrame:
+    from pyspark.sql import functions as F
+
+    for drop_col in ("_source_file", "_ingested_at"):
+        if drop_col in df.columns:
+            df = df.drop(drop_col)
+    return (
+        df.withColumn("_dataset_version", F.lit(dataset_version))
+        .withColumn("_silver_run_id", F.lit(run_id))
+        .withColumn("_silver_processed_at", F.lit(processed_at_iso).cast("timestamp"))
+    )
+
+
+def concat_caveats(*clauses: Column) -> Column:
+    from pyspark.sql import functions as F
+
+    return F.nullif(F.concat_ws("; ", *clauses), F.lit(""))
+
+
+def read_bronze_clean(
+    spark: SparkSession,
+    table_name: str,
+    bronze_uri: str,
+    quarantine_uri: str,
+    on_corrupt: str,
+    required_columns: tuple[str, ...],
+) -> tuple[DataFrame, int, int]:
+    """Read Bronze Parquet, validate schema contract, and quarantine `_corrupt_record` rows."""
+    from pyspark.sql import functions as F
+
+    df = spark.read.parquet(bronze_uri)
+    validate_required_columns(df, table_name, required_columns)
+    input_rows = int(df.count())
+    corrupt_rows = 0
+
+    if CORRUPT_RECORD_COLUMN in df.columns:
+        corrupt_rows = int(
+            df.select(CORRUPT_RECORD_COLUMN)
+            .filter(F.col(CORRUPT_RECORD_COLUMN).isNotNull())
+            .count()
+        )
+        if corrupt_rows > 0:
+            if on_corrupt == "fail":
+                raise ValueError(
+                    f"[Silver] Table '{table_name}' contains {corrupt_rows} corrupt Bronze "
+                    "record(s)."
+                )
+            logger.warning(
+                "[Silver] table=%s quarantining %d corrupt Bronze record(s) -> %s",
+                table_name,
+                corrupt_rows,
+                quarantine_uri,
+            )
+            (
+                df.filter(F.col(CORRUPT_RECORD_COLUMN).isNotNull())
+                .write.mode("overwrite")
+                .option("compression", "snappy")
+                .parquet(quarantine_uri)
+            )
+            df = df.filter(F.col(CORRUPT_RECORD_COLUMN).isNull())
+        df = df.drop(CORRUPT_RECORD_COLUMN)
+
+    return df, input_rows, corrupt_rows
+
+
+def write_and_measure(
+    df: DataFrame,
+    output_uri: str,
+    max_records_per_file: int = DEFAULT_MAX_RECORDS_PER_FILE,
+    cast_err_col: str = "has_cast_error",
+    caveat_col: str = "data_caveat",
+    orphan_cols: tuple[str, ...] = (),
+) -> tuple[int, int, int, int]:
+    """Cache once, write Parquet with maxRecordsPerFile, and measure metrics without re-reading."""
+    from functools import reduce
+    from operator import or_
+
+    from pyspark.sql import functions as F
+
+    cached = df.cache()
+    try:
+        (
+            cached.write.mode("overwrite")
+            .option("compression", "snappy")
+            .option("maxRecordsPerFile", str(max_records_per_file))
+            .parquet(output_uri)
+        )
+        if orphan_cols:
+            any_orphan = reduce(or_, [F.col(c) for c in orphan_cols])
+            orphan_expr = F.sum(F.coalesce(any_orphan, F.lit(False)).cast("int"))
+        else:
+            orphan_expr = F.lit(0)
+
+        row = cached.agg(
+            F.count("*").alias("output_rows"),
+            F.sum(F.col(cast_err_col).cast("int")).alias("cast_error_rows"),
+            orphan_expr.alias("orphan_fk_rows"),
+            F.sum(F.col(caveat_col).isNotNull().cast("int")).alias("flagged_rows"),
+        ).collect()[0]
+        return (
+            int(row["output_rows"] or 0),
+            int(row["cast_error_rows"] or 0),
+            int(row["orphan_fk_rows"] or 0),
+            int(row["flagged_rows"] or 0),
+        )
+    finally:
+        cached.unpersist()
+
+
+def table_status_badge(stats: SilverTableStats) -> str:
+    """Return [FAIL] for P0 quarantine issues, [WARN] for P1 cast/orphan issues, else [OK]."""
+    if stats.corrupt_rows > 0 or stats.null_pk_quarantined > 0:
+        return "FAIL"
+    if stats.cast_error_rows > 0 or stats.orphan_fk_rows > 0:
+        return "WARN"
+    return "OK"
+
+
+def log_table_stats(run_id: str, stats: SilverTableStats) -> None:
+    status = table_status_badge(stats)
+    issues: list[str] = []
+    if stats.corrupt_rows:
+        issues.append(f"corrupt={stats.corrupt_rows:,}")
+    if stats.null_pk_quarantined:
+        issues.append(f"null_pk={stats.null_pk_quarantined:,}")
+    if stats.cast_error_rows:
+        issues.append(f"cast_err={stats.cast_error_rows:,}")
+    if stats.orphan_fk_rows:
+        issues.append(f"orphan_fk={stats.orphan_fk_rows:,}")
+    if stats.duplicate_pk_dropped:
+        issues.append(f"dup_dropped={stats.duplicate_pk_dropped:,}")
+
+    issue_summary = " ".join(issues) if issues else "clean"
+    msg = "[Silver] [%s] %-16s %9s -> %-9s rows | flagged=%-6s | %5.2fs | %s (run_id=%s)"
+    args = (
+        status,
+        stats.table,
+        f"{stats.input_rows:,}",
+        f"{stats.output_rows:,}",
+        f"{stats.flagged_rows:,}",
+        stats.elapsed_s,
+        issue_summary,
+        run_id,
+    )
+    if status == "FAIL":
+        logger.error(msg, *args)
+    elif status == "WARN":
+        logger.warning(msg, *args)
+    else:
+        logger.info(msg, *args)

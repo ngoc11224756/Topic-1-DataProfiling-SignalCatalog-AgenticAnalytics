@@ -15,6 +15,8 @@ from dotenv import load_dotenv
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
+DEFAULT_SPARK_SHUFFLE_PARTITIONS = 8
+
 DEFAULT_SPARK_PACKAGES = (
     "org.postgresql:postgresql:42.7.4,"
     "org.apache.hadoop:hadoop-aws:3.4.1,"
@@ -30,6 +32,19 @@ def _require_env(name: str) -> str:
             "Copy `.env.example` to `.env` and fill in your credentials."
         )
     return value
+
+
+def _parse_positive_int_env(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        parsed = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"Invalid {name}={raw!r}: expected a positive integer (>= 1).") from exc
+    if parsed < 1:
+        raise ValueError(f"Invalid {name}={raw!r}: expected a positive integer (>= 1).")
+    return parsed
 
 
 @dataclass(frozen=True)
@@ -63,6 +78,7 @@ class Settings:
     migrations_dir: Path
     dataset_version: str
     as_of_date: str
+    spark_shuffle_partitions: int = DEFAULT_SPARK_SHUFFLE_PARTITIONS
 
     @property
     def jdbc_url(self) -> str:
@@ -119,4 +135,7 @@ def get_settings() -> Settings:
         migrations_dir=PROJECT_ROOT / "migrations",
         dataset_version=os.getenv("DATASET_VERSION", "kaggle_v1"),
         as_of_date=os.getenv("AS_OF_DATE", "2018-08-31"),
+        spark_shuffle_partitions=_parse_positive_int_env(
+            "SPARK_SHUFFLE_PARTITIONS", DEFAULT_SPARK_SHUFFLE_PARTITIONS
+        ),
     )

@@ -79,11 +79,13 @@ def test_build_spark_configs_packages_and_committer(monkeypatch: pytest.MonkeyPa
         minio_endpoint="https://s3.example.com",
         spark_packages="org.postgresql:postgresql:42.7.4",
         spark_s3a_magic_committer=False,
+        spark_shuffle_partitions=32,
     )
     tls_configs = build_spark_configs(tls_cfg)
     assert tls_configs["spark.jars.packages"] == "org.postgresql:postgresql:42.7.4"
     assert "spark.hadoop.fs.s3a.committer.name" not in tls_configs
     assert tls_configs["spark.hadoop.fs.s3a.connection.ssl.enabled"] == "true"
+    assert tls_configs["spark.sql.shuffle.partitions"] == "32"
 
 
 def test_jdbc_properties_tuning(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -178,3 +180,106 @@ def test_configure_logging_sets_utc_formatter_on_existing_handlers() -> None:
         assert "%(asctime)s" in (dummy.formatter._fmt or "")
     finally:
         root.removeHandler(dummy)
+
+
+def test_get_settings_spark_shuffle_partitions(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_required_env(monkeypatch)
+    monkeypatch.delenv("SPARK_SHUFFLE_PARTITIONS", raising=False)
+    assert get_settings().spark_shuffle_partitions == 8
+
+    monkeypatch.setenv("SPARK_SHUFFLE_PARTITIONS", "32")
+    assert get_settings().spark_shuffle_partitions == 32
+
+    for bad_value in ("0", "-4", "abc"):
+        monkeypatch.setenv("SPARK_SHUFFLE_PARTITIONS", bad_value)
+        with pytest.raises(ValueError, match="SPARK_SHUFFLE_PARTITIONS"):
+            get_settings()
+
+
+def test_db_complete_pipeline_run_and_batch_checks_single_transaction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.common import db
+
+    _set_required_env(monkeypatch)
+    cfg = get_settings()
+
+    events: list[tuple[str, object]] = []
+    connections_opened = 0
+
+    class _FakeCursor:
+        def __enter__(self) -> _FakeCursor:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def execute(self, sql_text: str, params: tuple[object, ...]) -> None:
+            events.append(("execute", (sql_text, params)))
+
+        def executemany(self, sql_text: str, rows: list[tuple[object, ...]]) -> None:
+            events.append(("executemany", (sql_text, rows)))
+
+    class _FakeConn:
+        def __enter__(self) -> _FakeConn:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def cursor(self) -> _FakeCursor:
+            return _FakeCursor()
+
+        def commit(self) -> None:
+            events.append(("commit", None))
+
+    def _fake_get_connection(_: object = None) -> _FakeConn:
+        nonlocal connections_opened
+        connections_opened += 1
+        return _FakeConn()
+
+    monkeypatch.setattr(db, "get_connection", _fake_get_connection)
+
+    assert db.log_dq_checks_batch("r0", [], settings=cfg) == 0
+    assert connections_opened == 0
+
+    sample_checks = [
+        {
+            "rule_name": "bronze_corrupt_records",
+            "target_table": "silver.orders",
+            "severity": "P0",
+            "passed": True,
+            "failed_row_count": 0,
+            "details": "ok",
+        },
+        {
+            "rule_name": "null_primary_key",
+            "target_table": "silver.orders",
+            "severity": "P0",
+            "passed": False,
+            "failed_row_count": 2,
+            "details": "2 null PKs",
+        },
+    ]
+
+    assert db.log_dq_checks_batch("r1", sample_checks, settings=cfg) == 2
+    assert connections_opened == 1
+    assert [e[0] for e in events] == ["executemany", "commit"]
+
+    events.clear()
+    connections_opened = 0
+    written = db.complete_pipeline_run(
+        run_id="r2",
+        status="SUCCESS",
+        checks=sample_checks,
+        orders_count=100,
+        customers_count=90,
+        notes="done",
+        settings=cfg,
+    )
+    assert written == 2
+    assert connections_opened == 1
+    assert [e[0] for e in events] == ["executemany", "execute", "commit"]
+    exec_sql, exec_params = events[1][1]  # type: ignore[misc]
+    assert "UPDATE dq.pipeline_runs" in exec_sql
+    assert exec_params[1:] == ("SUCCESS", 100, 90, "done", "r2")

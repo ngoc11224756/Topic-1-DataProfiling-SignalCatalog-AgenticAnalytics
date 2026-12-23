@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -145,6 +146,81 @@ def log_dq_check(
                 ),
             )
         conn.commit()
+
+
+def _dq_check_rows(
+    run_id: str,
+    checks: Sequence[Mapping[str, Any]],
+) -> list[tuple[Any, ...]]:
+    return [
+        (
+            run_id,
+            str(chk["rule_name"]),
+            str(chk["target_table"]),
+            str(chk["severity"]),
+            bool(chk["passed"]),
+            int(chk["failed_row_count"]),
+            str(chk["details"]),
+        )
+        for chk in checks
+    ]
+
+
+_INSERT_DQ_CHECK_SQL = """
+    INSERT INTO dq.dq_check_results (
+        run_id, rule_name, target_table, severity,
+        passed, failed_row_count, details
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s);
+"""
+
+
+def log_dq_checks_batch(
+    run_id: str,
+    checks: Sequence[Mapping[str, Any]],
+    settings: Settings | None = None,
+) -> int:
+    rows = _dq_check_rows(run_id, checks)
+    if not rows:
+        return 0
+    cfg = settings or get_settings()
+    with get_connection(cfg) as conn:
+        with conn.cursor() as cur:
+            cur.executemany(_INSERT_DQ_CHECK_SQL, rows)
+        conn.commit()
+    return len(rows)
+
+
+def complete_pipeline_run(
+    run_id: str,
+    status: str,
+    checks: Sequence[Mapping[str, Any]] = (),
+    orders_count: int | None = None,
+    customers_count: int | None = None,
+    notes: str | None = None,
+    settings: Settings | None = None,
+) -> int:
+    """Persist DQ checks (if any) and finalize `dq.pipeline_runs` in a single transaction."""
+    rows = _dq_check_rows(run_id, checks)
+    cfg = settings or get_settings()
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    with get_connection(cfg) as conn:
+        with conn.cursor() as cur:
+            if rows:
+                cur.executemany(_INSERT_DQ_CHECK_SQL, rows)
+            cur.execute(
+                """
+                UPDATE dq.pipeline_runs
+                SET finished_at = %s,
+                    status = %s,
+                    orders_count = %s,
+                    customers_count = %s,
+                    notes = %s
+                WHERE run_id = %s;
+                """,
+                (now_utc, status, orders_count, customers_count, notes, run_id),
+            )
+        conn.commit()
+    return len(rows)
 
 
 def main() -> None:
