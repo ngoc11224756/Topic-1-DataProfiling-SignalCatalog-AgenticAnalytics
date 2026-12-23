@@ -96,17 +96,26 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Maximum CSV files per micro-batch in stream mode (>= 1; default: unset).",
     )
-    parser.add_argument(
+    corrupt_group = parser.add_mutually_exclusive_group()
+    corrupt_group.add_argument(
         "--fail-on-corrupt",
+        dest="fail_on_corrupt",
         action="store_true",
-        help="Fail the run if any CSV row is captured in _corrupt_record.",
+        default=True,
+        help="Fail the run if any CSV row is captured in _corrupt_record (default).",
+    )
+    corrupt_group.add_argument(
+        "--allow-corrupt",
+        dest="fail_on_corrupt",
+        action="store_false",
+        help="Allow corrupt CSV rows to be written to _corrupt_record with a WARNING instead of failing.",
     )
     return parser.parse_args(argv)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     configure_logging()
-    args = parse_args()
+    args = parse_args(argv)
     cfg = get_settings()
     run_id = generate_run_id("bronze_stream" if args.mode == "stream" else "bronze")
     started_at = time.monotonic()

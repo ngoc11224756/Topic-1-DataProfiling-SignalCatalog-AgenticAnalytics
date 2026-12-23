@@ -15,7 +15,8 @@ _DATE_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 def configure_logging(level: str | None = None) -> None:
     """Configure root logging with UTC timestamps (even if handlers already exist)."""
     resolved = (level or os.getenv("LOG_LEVEL", "INFO")).strip().upper()
-    numeric_level = getattr(logging, resolved, logging.INFO)
+    candidate = getattr(logging, resolved, logging.INFO)
+    numeric_level = candidate if isinstance(candidate, int) else logging.INFO
     root = logging.getLogger()
 
     formatter = logging.Formatter(_LOG_FORMAT, datefmt=_DATE_FORMAT)
