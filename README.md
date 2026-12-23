@@ -18,18 +18,33 @@
 
 ```text
 .
-├── docker/         # Docker Compose (MinIO, PostgreSQL, PySpark ETL)
-├── migrations/     # SQL migrations quản lý bằng yoyo-migrations
-├── docs/           # Tài liệu dự án (đề bài, báo cáo, hướng dẫn chạy pipeline)
+├── docker/             # Docker Compose (MinIO, PostgreSQL, PySpark ETL) & Dockerfile.pyspark
+├── migrations/         # SQL migrations quản lý bằng yoyo-migrations (001_init_schemas, 002_dq_tables)
+├── docs/               # Tài liệu dự án (đề bài, báo cáo M1, kết quả EDA, hướng dẫn pipeline)
 │   ├── topic-1-problem-statement.md
-│   └── PIPELINE_QUICKSTART.md
-├── notebooks/      # Các notebook EDA
-├── src/            # Code lõi (common, download_data, pipeline)
-├── tests/          # Bộ kiểm thử tự động (unit test thuần Python + integration test PySpark)
-├── sample_data/    # Dữ liệu mẫu gọn nhẹ để test nhanh
-├── .env.example    # Mẫu cấu hình biến môi trường (không chứa mật khẩu thật)
-├── pyproject.toml  # Nguồn quản lý dependency duy nhất (không dùng requirements.txt)
-└── README.md       # Mô tả repository
+│   ├── PIPELINE_QUICKSTART.md
+│   ├── m1/             # m1_tonghop_report.md, m1_issues.md, m1_eda_team_design.md
+│   └── eda/results/    # Bảng CSV tổng hợp EDA, cleaning_rules.csv, manifest.json & figures/
+├── notebooks/          # Các notebook EDA (01_m1_eda.ipynb, 02_m1_eda_checks.ipynb)
+├── scripts/            # Script hỗ trợ (build_m1_issues.py, setup_spark4.ps1, setup_wsl.sh)
+├── src/                # Code lõi
+│   ├── common/         # config.py, db.py, logging_utils.py, spark_pg.py
+│   ├── pipeline/       # bronze_ingest.py, silver/ (package module hóa), silver_clean.py (CLI facade),
+│   │                   # run_all.py, gold_signals.py (khung M2/M3)
+│   └── download_data.py
+├── tests/              # Kiểm thử tự động (xem tests/README.md)
+│   ├── README.md       # Hướng dẫn chạy toàn bộ test
+│   └── pipeline/       # Kiểm thử pipeline ETL (xem tests/pipeline/README.md)
+│       ├── README.md
+│       ├── test_config_and_spark_helpers.py  # Unit test thuần Python (CI)
+│       ├── test_silver_helpers.py            # Unit test thuần Python (CI)
+│       ├── test_bronze_ingest.py             # Integration test PySpark (Docker)
+│       └── test_silver_clean.py              # Integration test PySpark (Docker)
+├── sample_data/        # Thư mục chờ dữ liệu mẫu gọn nhẹ để test nhanh
+├── .env.example        # Mẫu cấu hình biến môi trường (không chứa mật khẩu thật)
+├── pyproject.toml      # Nguồn quản lý dependency duy nhất (không dùng requirements.txt)
+├── yoyo.ini            # Cấu hình yoyo-migrations
+└── README.md           # Mô tả repository
 ```
 
 ## Cài đặt môi trường & Chạy nhanh
@@ -75,7 +90,9 @@ pytest -v
 docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoint pytest pyspark-etl -v
 ```
 
-### 4. Khởi động hạ tầng & Chạy pipeline Bronze (PySpark → MinIO)
+> Xem hướng dẫn chạy test đầy đủ tại [tests/README.md](tests/README.md) và hướng dẫn riêng cho pipeline ETL tại [tests/pipeline/README.md](tests/pipeline/README.md).
+
+### 4. Khởi động hạ tầng & Chạy pipeline Bronze / Silver (PySpark → MinIO + Postgres DQ)
 ```bash
 # Bật Object Storage (MinIO / pgsty/silo) và PostgreSQL (Serving DB cho Gold + DQ)
 docker compose --env-file .env -f docker/docker-compose.yml up -d minio minio-init postgres
@@ -91,9 +108,15 @@ python -m src.download_data
 # (Mặc định fail-fast nếu có dòng CSV lỗi; truyền --allow-corrupt để bỏ qua và ghi vào _corrupt_record kèm WARNING)
 # (Hoặc trỏ trực tiếp tới thư mục CSV có sẵn bằng --input-dir <path>, chỉnh số luồng bằng --max-workers 4)
 docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --dataset-version kaggle_v1
+
+# Chạy riêng tầng Silver (làm sạch Bronze -> Silver Parquet + manifest + ghi DQ audit vào Postgres; thêm --skip-dq-log để bỏ qua Postgres)
+docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --stage silver --dataset-version kaggle_v1
+
+# Chạy liên hoàn Bronze -> Silver
+docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --stage bronze-silver --dataset-version kaggle_v1
 ```
 
-> Xem hướng dẫn chi tiết (tối ưu Spark/S3A/JDBC, chế độ streaming, cách đọc dữ liệu Bronze từ MinIO bằng `pandas` hoặc `PySpark` để làm EDA, quản lý migration `yoyo`, và cách chạy kiểm thử `pytest`) tại [docs/PIPELINE_QUICKSTART.md](docs/PIPELINE_QUICKSTART.md).
+> Xem hướng dẫn chi tiết cho cả **Bronze và Silver** (tối ưu Spark/S3A/JDBC, chế độ streaming, biến môi trường tuning/logging như `SPARK_SHUFFLE_PARTITIONS` / `SPARK_LOG_LEVEL` / `LOG_FORMAT`, cách đọc dữ liệu Bronze/Silver từ MinIO để làm EDA, quản lý migration `yoyo`, và cách chạy kiểm thử `pytest`) tại [docs/PIPELINE_QUICKSTART.md](docs/PIPELINE_QUICKSTART.md).
 
 ---
 

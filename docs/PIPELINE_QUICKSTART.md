@@ -112,9 +112,11 @@ docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl
 docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoint python pyspark-etl -m src.pipeline.silver_clean --dataset-version kaggle_v1 --on-corrupt fail --max-records-per-file 250000
 ```
 
+> **Biến môi trường tùy chọn (tuning & logging, xem `.env.example`):** `SPARK_SHUFFLE_PARTITIONS` (mặc định `8`), `SPARK_LOG_LEVEL` (mặc định `ERROR` để giảm log nhiễu của Spark JVM), `LOG_FORMAT=pretty|json` (mặc định `pretty`), `LOG_LEVEL=INFO`.
+
 ---
 
-## 4. Cách thành viên đọc dữ liệu Bronze từ MinIO để làm EDA (M1)
+## 4. Cách thành viên đọc dữ liệu Bronze / Silver từ MinIO để làm EDA (M1)
 
 ### Cách A — Đọc bằng `pandas` (đọc credential từ `.env`, không cần cài Java/Spark)
 ```python
@@ -146,6 +148,10 @@ spark = get_spark("m1-eda")
 
 orders_df = spark.read.parquet(cfg.lake_uri("bronze", "orders", dataset_version="kaggle_v1"))
 orders_df.show(5)
+
+# Đọc bảng Silver đã chuẩn hóa (thay "bronze" bằng "silver")
+silver_orders_df = spark.read.parquet(cfg.lake_uri("silver", "orders", dataset_version="kaggle_v1"))
+silver_orders_df.show(5)
 ```
 
 ---
@@ -162,27 +168,32 @@ python -m src.common.db
 
 ## 6. Chạy kiểm thử tự động (`pytest`) & Kiểm tra code (`ruff`)
 
-Bộ test trong `tests/` gồm 4 file:
-- **`tests/test_config_and_spark_helpers.py`:** Unit test thuần Python kiểm tra cấu hình Spark/S3A Magic Committer, `SPARK_SHUFFLE_PARTITIONS`, tham số PostgreSQL JDBC (`reWriteBatchedInserts`, `fetchsize`), transaction đơn ghi batch DQ (`complete_pipeline_run`, `log_dq_checks_batch`), tách **UTF-8 BOM** và kiểm tra schema contract (`EXPECTED_COLUMNS`). Chạy rất nhanh trên máy cục bộ và trực tiếp trên GitHub Actions CI (không cần cài `pyspark`).
-- **`tests/test_silver_helpers.py`:** Unit test thuần Python kiểm tra hằng số tầng Silver (bảng bỏ dấu tiếng Bồ gồm `º`/`ª`, 2 danh mục thiếu, sửa 5 typo tiếng Anh, hộp bao Brazil gồm đảo Fernando de Noronha, `SilverConfig`, `resolve_layer_uri`, `SilverRunReport`, DQ logging `SUCCESS`/`FAILED`, tham số CLI `--stage` / `--skip-dq-log` / `--max-records-per-file`, formatter log và bảng ASCII). Chạy trực tiếp trên CI không cần `pyspark`.
-- **`tests/test_bronze_ingest.py`:** Integration test chạy **PySpark thật** trên bộ CSV giả lập tạo động trong `tmp_path` (nạp batch song song đủ 9 bảng, bóc BOM, giữ xuống dòng `order_reviews`, giữ nguyên chuỗi thô `"BAD_PRICE"`, mặc định fail-fast khi gặp dòng lỗi và `--allow-corrupt` lưu vào `_corrupt_record`, kiểm tra CLI `run_all.main()` mặc định fail khi có dòng lỗi, cột lineage, và streaming `availableNow` kiểm tra trước khi ghi qua `foreachBatch`). Không phụ thuộc `.env`, MinIO hay PostgreSQL.
-- **`tests/test_silver_clean.py`:** Integration test chạy **PySpark thật** (bật Spark 4 ANSI mode) kiểm tra toàn bộ 8 bảng Silver, quarantine `_corrupt_record` và NULL-PK, cờ orphan FK liên bảng, lỗi schema contract, vòng đời DQ `RUNNING` → `FAILED` khi crash giữa chừng, tương thích ngược khi Bronze không có `_corrupt_record`, chế độ `--on-corrupt fail`, khử trùng PK, không join fan-out, tính giao trễ theo `DATE`, `payment_sequential` thiếu số `1`, `review_id` dùng chung/mượn và tính idempotent khi chạy lại.
+> Xem hướng dẫn chi tiết cho toàn bộ test tại [tests/README.md](../tests/README.md) và riêng cho pipeline tại [tests/pipeline/README.md](../tests/pipeline/README.md).
+
+Bộ test trong `tests/pipeline/` gồm 4 file:
+- **`tests/pipeline/test_config_and_spark_helpers.py`:** Unit test thuần Python kiểm tra cấu hình Spark/S3A Magic Committer, `SPARK_SHUFFLE_PARTITIONS`, tham số PostgreSQL JDBC (`reWriteBatchedInserts`, `fetchsize`), transaction đơn ghi batch DQ (`complete_pipeline_run`, `log_dq_checks_batch`), tách **UTF-8 BOM** và kiểm tra schema contract (`EXPECTED_COLUMNS`). Chạy rất nhanh trên máy cục bộ và trực tiếp trên GitHub Actions CI (không cần cài `pyspark`).
+- **`tests/pipeline/test_silver_helpers.py`:** Unit test thuần Python kiểm tra hằng số tầng Silver (bảng bỏ dấu tiếng Bồ gồm `º`/`ª`, 2 danh mục thiếu, sửa 5 typo tiếng Anh, hộp bao Brazil gồm đảo Fernando de Noronha, `SilverConfig`, `resolve_layer_uri`, `SilverRunReport`, DQ logging `SUCCESS`/`FAILED`, tham số CLI `--stage` / `--skip-dq-log` / `--max-records-per-file`, formatter log và bảng ASCII). Chạy trực tiếp trên CI không cần `pyspark`.
+- **`tests/pipeline/test_bronze_ingest.py`:** Integration test chạy **PySpark thật** trên bộ CSV giả lập tạo động trong `tmp_path` (nạp batch song song đủ 9 bảng, bóc BOM, giữ xuống dòng `order_reviews`, giữ nguyên chuỗi thô `"BAD_PRICE"`, mặc định fail-fast khi gặp dòng lỗi và `--allow-corrupt` lưu vào `_corrupt_record`, kiểm tra CLI `run_all.main()` mặc định fail khi có dòng lỗi, cột lineage, và streaming `availableNow` kiểm tra trước khi ghi qua `foreachBatch`). Không phụ thuộc `.env`, MinIO hay PostgreSQL.
+- **`tests/pipeline/test_silver_clean.py`:** Integration test chạy **PySpark thật** (bật Spark 4 ANSI mode) kiểm tra toàn bộ 8 bảng Silver, quarantine `_corrupt_record` và NULL-PK, cờ orphan FK liên bảng, lỗi schema contract, vòng đời DQ `RUNNING` → `FAILED` khi crash giữa chừng, tương thích ngược khi Bronze không có `_corrupt_record`, chế độ `--on-corrupt fail`, khử trùng PK, không join fan-out, tính giao trễ theo `DATE`, `payment_sequential` thiếu số `1`, `review_id` dùng chung/mượn và tính idempotent khi chạy lại.
 
 ### A. Kiểm tra lint, format & chạy unit test cục bộ (`.venv`)
 ```powershell
 # Windows PowerShell
 .\.venv\Scripts\ruff.exe check .
 .\.venv\Scripts\ruff.exe format --check .
-.\.venv\Scripts\pytest.exe -v
+.\.venv\Scripts\pytest.exe -v                  # Toàn bộ test
+.\.venv\Scripts\pytest.exe tests/pipeline -v   # Chỉ nhóm test pipeline
 
 # macOS / Linux (khi đã kích hoạt .venv)
 # ruff check . && ruff format --check . && pytest -v
 ```
-> **Lưu ý:** Trên **GitHub Actions CI** (chỉ cài `.[dev]`, không có `pyspark`) hoặc trên **Windows host** (chưa đặt `HADOOP_HOME` / `winutils.exe` để ghi Parquet cục bộ), các file `tests/test_bronze_ingest.py` và `tests/test_silver_clean.py` sẽ **tự động skip an toàn** kèm thông báo hướng dẫn chạy trong Docker.
+> **Lưu ý:** Trên **GitHub Actions CI** (chỉ cài `.[dev]`, không có `pyspark`) hoặc trên **Windows host** (chưa đặt `HADOOP_HOME` / `winutils.exe` để ghi Parquet cục bộ), các file `tests/pipeline/test_bronze_ingest.py` và `tests/pipeline/test_silver_clean.py` sẽ **tự động skip an toàn** kèm thông báo hướng dẫn chạy trong Docker.
 
 ### B. Chạy toàn bộ test (unit test + PySpark thật) trong Docker Linux
 ```powershell
 docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoint pytest pyspark-etl -v
+# Hoặc chỉ chạy nhóm test pipeline:
+docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoint pytest pyspark-etl tests/pipeline -v
 ```
 > Thư mục `tests/` đã được bind-mount vào `/app/tests` trong `docker-compose.yml`, nên khi bạn sửa hoặc thêm test mới **không cần rebuild image** (chỉ cần chạy lại lệnh `build pyspark-etl` khi thay đổi `docker/Dockerfile.pyspark`).
 
