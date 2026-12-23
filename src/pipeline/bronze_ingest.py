@@ -7,13 +7,27 @@ rather than silently cast to NULL during ingestion.
 
 from __future__ import annotations
 
+import csv
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-
-from pyspark.sql import DataFrame, SparkSession
-from pyspark.sql import functions as F
-from pyspark.sql.types import StringType, StructField, StructType
+from typing import TYPE_CHECKING
 
 from src.common.config import Settings, get_settings
+from src.common.logging_utils import generate_run_id, get_logger
+
+if TYPE_CHECKING:
+    from pyspark.sql import DataFrame, SparkSession
+    from pyspark.sql.types import StructType
+
+logger = get_logger(__name__)
+
+CORRUPT_RECORD_COLUMN = "_corrupt_record"
+# Only `order_reviews` has embedded newlines in quoted fields (review_comment_message).
+# Disabling `multiLine` on the other 8 tables lets Spark split large CSVs across cores.
+# Any unexpected embedded newline in another table surfaces in `_corrupt_record`
+# (and fails fast when `fail_on_corrupt=True`).
+MULTILINE_TABLES: frozenset[str] = frozenset({"order_reviews"})
 
 RAW_TABLES: dict[str, str] = {
     "orders": "olist_orders_dataset.csv",
@@ -27,8 +41,136 @@ RAW_TABLES: dict[str, str] = {
     "product_category_name_translation": "product_category_name_translation.csv",
 }
 
+EXPECTED_COLUMNS: dict[str, tuple[str, ...]] = {
+    "orders": (
+        "order_id",
+        "customer_id",
+        "order_status",
+        "order_purchase_timestamp",
+        "order_approved_at",
+        "order_delivered_carrier_date",
+        "order_delivered_customer_date",
+        "order_estimated_delivery_date",
+    ),
+    "customers": (
+        "customer_id",
+        "customer_unique_id",
+        "customer_zip_code_prefix",
+        "customer_city",
+        "customer_state",
+    ),
+    "order_items": (
+        "order_id",
+        "order_item_id",
+        "product_id",
+        "seller_id",
+        "shipping_limit_date",
+        "price",
+        "freight_value",
+    ),
+    "order_payments": (
+        "order_id",
+        "payment_sequential",
+        "payment_type",
+        "payment_installments",
+        "payment_value",
+    ),
+    "order_reviews": (
+        "review_id",
+        "order_id",
+        "review_score",
+        "review_comment_title",
+        "review_comment_message",
+        "review_creation_date",
+        "review_answer_timestamp",
+    ),
+    "products": (
+        "product_id",
+        "product_category_name",
+        "product_name_lenght",
+        "product_description_lenght",
+        "product_photos_qty",
+        "product_weight_g",
+        "product_length_cm",
+        "product_height_cm",
+        "product_width_cm",
+    ),
+    "sellers": (
+        "seller_id",
+        "seller_zip_code_prefix",
+        "seller_city",
+        "seller_state",
+    ),
+    "geolocation": (
+        "geolocation_zip_code_prefix",
+        "geolocation_lat",
+        "geolocation_lng",
+        "geolocation_city",
+        "geolocation_state",
+    ),
+    "product_category_name_translation": (
+        "product_category_name",
+        "product_category_name_english",
+    ),
+}
+
+
+def read_csv_header(csv_path: Path) -> list[str]:
+    """Read and normalize CSV header column names (stripping UTF-8 BOM)."""
+    with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.reader(handle)
+        try:
+            raw_header = next(reader)
+        except StopIteration as exc:
+            raise ValueError(f"CSV file has no header row: {csv_path}") from exc
+
+    columns = [col.lstrip("\ufeff").strip() for col in raw_header]
+    if not columns or any(col == "" for col in columns):
+        raise ValueError(f"CSV file contains empty header column name: {csv_path}")
+    duplicates = _find_duplicate_columns(columns)
+    if duplicates:
+        raise ValueError(
+            f"CSV file contains duplicate header column(s) ({', '.join(duplicates)}): {csv_path}"
+        )
+    return columns
+
+
+def _find_duplicate_columns(columns: list[str]) -> list[str]:
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for col in columns:
+        if col in seen and col not in duplicates:
+            duplicates.append(col)
+        seen.add(col)
+    return duplicates
+
+
+def validate_table_columns(table_name: str, columns: list[str]) -> None:
+    """Validate that all required columns for a Bronze table are present and unique."""
+    if table_name not in EXPECTED_COLUMNS:
+        raise ValueError(f"Unknown table '{table_name}'. Expected one of {list(EXPECTED_COLUMNS)}")
+    duplicates = _find_duplicate_columns(columns)
+    if duplicates:
+        raise ValueError(
+            f"Table '{table_name}' contains duplicate column(s): {', '.join(duplicates)}"
+        )
+    missing = sorted(set(EXPECTED_COLUMNS[table_name]) - set(columns))
+    if missing:
+        raise ValueError(f"Table '{table_name}' is missing required columns: {', '.join(missing)}")
+
+
+def _build_all_string_schema(columns: list[str]) -> StructType:
+    from pyspark.sql.types import StringType, StructField, StructType
+
+    fields = [StructField(col, StringType(), True) for col in columns]
+    if CORRUPT_RECORD_COLUMN not in columns:
+        fields.append(StructField(CORRUPT_RECORD_COLUMN, StringType(), True))
+    return StructType(fields)
+
 
 def _add_lineage(df: DataFrame, source_file: str, dataset_version: str) -> DataFrame:
+    from pyspark.sql import functions as F
+
     return (
         df.withColumn("_source_file", F.lit(source_file))
         .withColumn("_dataset_version", F.lit(dataset_version))
@@ -36,44 +178,158 @@ def _add_lineage(df: DataFrame, source_file: str, dataset_version: str) -> DataF
     )
 
 
+def _ingest_single_table(
+    spark: SparkSession,
+    table_name: str,
+    filename: str,
+    csv_path: Path,
+    header_cols: list[str],
+    target_uri: str,
+    dataset_version: str,
+    run_id: str,
+    fail_on_corrupt: bool = False,
+) -> tuple[str, int, int, float]:
+    from pyspark import StorageLevel
+    from pyspark.sql import functions as F
+
+    started_at = time.monotonic()
+    schema = _build_all_string_schema(header_cols)
+
+    reader = (
+        spark.read.option("header", "true")
+        .option("mode", "PERMISSIVE")
+        .option("columnNameOfCorruptRecord", CORRUPT_RECORD_COLUMN)
+        .option("escape", '"')
+        .option("encoding", "UTF-8")
+    )
+    if table_name in MULTILINE_TABLES:
+        reader = reader.option("multiLine", "true")
+
+    df = reader.schema(schema).csv(str(csv_path))
+    df = _add_lineage(df, source_file=filename, dataset_version=dataset_version)
+    df.persist(StorageLevel.MEMORY_AND_DISK)
+    try:
+        # Reference a real CSV column alongside `_corrupt_record` so Spark's CSV
+        # analyzer allows the aggregation, while computing exact counts in one pass
+        # from the persisted DataFrame without re-reading Parquet from MinIO.
+        stats = df.agg(
+            F.count(F.coalesce(F.col(header_cols[0]), F.lit(""))).alias("row_count"),
+            F.sum(F.when(F.col(CORRUPT_RECORD_COLUMN).isNotNull(), 1).otherwise(0)).alias(
+                "corrupt_count"
+            ),
+        ).collect()[0]
+        row_count = int(stats["row_count"] or 0)
+        corrupt_count = int(stats["corrupt_count"] or 0)
+
+        if corrupt_count > 0:
+            logger.warning(
+                "[Bronze][batch] run_id=%s table=%s captured %d corrupt record(s) in %s",
+                run_id,
+                table_name,
+                corrupt_count,
+                CORRUPT_RECORD_COLUMN,
+            )
+            if fail_on_corrupt:
+                raise ValueError(
+                    f"Table '{table_name}' contains {corrupt_count} corrupt CSV record(s) "
+                    f"(fail_on_corrupt=True); aborting write to {target_uri}."
+                )
+
+        df.write.mode("overwrite").parquet(target_uri)
+    finally:
+        df.unpersist()
+
+    elapsed_s = time.monotonic() - started_at
+    logger.info(
+        "[Bronze][batch] run_id=%s table=%s uri=%s rows=%d corrupt_rows=%d elapsed_s=%.2f",
+        run_id,
+        table_name,
+        target_uri,
+        row_count,
+        corrupt_count,
+        elapsed_s,
+    )
+    return table_name, row_count, corrupt_count, elapsed_s
+
+
 def run_bronze_batch(
     spark: SparkSession,
     input_dir: Path | None = None,
     dataset_version: str | None = None,
     settings: Settings | None = None,
+    max_workers: int = 4,
+    run_id: str | None = None,
+    output_dir: Path | None = None,
+    fail_on_corrupt: bool = False,
 ) -> dict[str, int]:
     """Ingest all 9 Olist CSVs as raw strings into MinIO `bronze/<dataset_version>/<table>/`."""
+    if max_workers < 1:
+        raise ValueError(f"max_workers must be >= 1, got {max_workers}")
+
     cfg = settings or get_settings()
     src_dir = input_dir or cfg.raw_data_dir
     ver = dataset_version or cfg.dataset_version
-    counts: dict[str, int] = {}
+    active_run_id = run_id or generate_run_id("bronze")
 
+    # Fail fast: verify every CSV exists and satisfies the expected header contract
+    tasks: list[tuple[str, str, Path, list[str], str]] = []
     for table_name, filename in RAW_TABLES.items():
         csv_path = src_dir / filename
         if not csv_path.exists():
             raise FileNotFoundError(f"Missing CSV file: {csv_path}")
-
-        df = (
-            spark.read.option("header", "true")
-            .option("inferSchema", "false")
-            .option("multiLine", "true")
-            .option("escape", '"')
-            .csv(str(csv_path))
+        header_cols = read_csv_header(csv_path)
+        validate_table_columns(table_name, header_cols)
+        target_uri = (
+            str(output_dir / ver / table_name)
+            if output_dir is not None
+            else cfg.lake_uri("bronze", table_name, dataset_version=ver)
         )
-        df = _add_lineage(df, source_file=filename, dataset_version=ver)
+        tasks.append((table_name, filename, csv_path, header_cols, target_uri))
 
-        target_uri = cfg.lake_uri("bronze", table_name, dataset_version=ver)
-        row_count = df.count()
-        df.write.mode("overwrite").parquet(target_uri)
-        counts[table_name] = row_count
-        print(f"[Bronze][batch] {target_uri}: {row_count:,} rows")
+    results: dict[str, int] = {}
+    if max_workers == 1:
+        for table_name, filename, csv_path, header_cols, target_uri in tasks:
+            _, row_count, _, _ = _ingest_single_table(
+                spark=spark,
+                table_name=table_name,
+                filename=filename,
+                csv_path=csv_path,
+                header_cols=header_cols,
+                target_uri=target_uri,
+                dataset_version=ver,
+                run_id=active_run_id,
+                fail_on_corrupt=fail_on_corrupt,
+            )
+            results[table_name] = row_count
+    else:
+        worker_count = min(max_workers, len(tasks))
+        executor = ThreadPoolExecutor(max_workers=worker_count)
+        try:
+            futures = [
+                executor.submit(
+                    _ingest_single_table,
+                    spark,
+                    table_name,
+                    filename,
+                    csv_path,
+                    header_cols,
+                    target_uri,
+                    ver,
+                    active_run_id,
+                    fail_on_corrupt,
+                )
+                for table_name, filename, csv_path, header_cols, target_uri in tasks
+            ]
+            for future in as_completed(futures):
+                table_name, row_count, _, _ = future.result()
+                results[table_name] = row_count
+        except Exception:
+            executor.shutdown(wait=False, cancel_futures=True)
+            raise
+        else:
+            executor.shutdown(wait=True)
 
-    return counts
-
-
-def _infer_all_string_schema(spark: SparkSession, csv_file: Path) -> StructType:
-    header_df = spark.read.option("header", "true").csv(str(csv_file)).limit(0)
-    return StructType([StructField(col, StringType(), True) for col in header_df.columns])
+    return {table_name: results[table_name] for table_name in RAW_TABLES}
 
 
 def run_bronze_stream(
@@ -83,13 +339,23 @@ def run_bronze_stream(
     dataset_version: str | None = None,
     once: bool = True,
     settings: Settings | None = None,
+    max_files_per_trigger: int | None = None,
+    run_id: str | None = None,
+    output_dir: Path | None = None,
+    checkpoint_dir: Path | None = None,
+    fail_on_corrupt: bool = False,
 ) -> None:
     """Stream incoming CSV micro-batches as raw strings into MinIO Bronze Parquet."""
+    from pyspark.sql import functions as F
+
     if table_name not in RAW_TABLES:
         raise ValueError(f"Unknown table '{table_name}'. Expected one of {list(RAW_TABLES)}")
+    if max_files_per_trigger is not None and max_files_per_trigger < 1:
+        raise ValueError(f"max_files_per_trigger must be >= 1, got {max_files_per_trigger}")
 
     cfg = settings or get_settings()
     ver = dataset_version or cfg.dataset_version
+    active_run_id = run_id or generate_run_id("bronze_stream")
     landing_dir.mkdir(parents=True, exist_ok=True)
 
     sample_csvs = sorted(landing_dir.glob("*.csv"))
@@ -98,16 +364,46 @@ def run_bronze_stream(
             f"Drop at least one CSV into {landing_dir} before starting stream ingestion."
         )
 
-    schema = _infer_all_string_schema(spark, sample_csvs[0])
-    target_uri = cfg.lake_uri("bronze", table_name, dataset_version=ver)
-    checkpoint_uri = f"s3a://{cfg.minio_bucket}/_checkpoints/bronze/{ver}/{table_name}"
+    header_cols = read_csv_header(sample_csvs[0])
+    validate_table_columns(table_name, header_cols)
+    # Spark applies explicit CSV schemas positionally; verify every landing file
+    # has the exact same header columns and order before starting the stream.
+    for csv_file in sample_csvs[1:]:
+        file_cols = read_csv_header(csv_file)
+        validate_table_columns(table_name, file_cols)
+        if file_cols != header_cols:
+            raise ValueError(
+                f"Header mismatch in '{csv_file.name}' for table '{table_name}': "
+                f"expected {header_cols}, got {file_cols}"
+            )
+    schema = _build_all_string_schema(header_cols)
+
+    target_uri = (
+        str(output_dir / ver / table_name)
+        if output_dir is not None
+        else cfg.lake_uri("bronze", table_name, dataset_version=ver)
+    )
+    checkpoint_uri = (
+        str(checkpoint_dir / ver / table_name)
+        if checkpoint_dir is not None
+        else f"s3a://{cfg.minio_bucket}/_checkpoints/bronze/{ver}/{table_name}"
+    )
+
+    started_at = time.monotonic()
+    reader = (
+        spark.readStream.option("header", "true")
+        .option("mode", "PERMISSIVE")
+        .option("columnNameOfCorruptRecord", CORRUPT_RECORD_COLUMN)
+        .option("escape", '"')
+        .option("encoding", "UTF-8")
+    )
+    if table_name in MULTILINE_TABLES:
+        reader = reader.option("multiLine", "true")
+    if max_files_per_trigger is not None:
+        reader = reader.option("maxFilesPerTrigger", max_files_per_trigger)
 
     stream_df = (
-        spark.readStream.option("header", "true")
-        .option("multiLine", "true")
-        .option("escape", '"')
-        .option("maxFilesPerTrigger", 1)
-        .schema(schema)
+        reader.schema(schema)
         .csv(str(landing_dir))
         .withColumn("_source_file", F.input_file_name())
         .withColumn("_dataset_version", F.lit(ver))
@@ -122,4 +418,24 @@ def run_bronze_stream(
     )
     query = writer.trigger(availableNow=True).start() if once else writer.start()
     query.awaitTermination()
-    print(f"[Bronze][stream] Streamed micro-batches into {target_uri}")
+
+    if once and fail_on_corrupt:
+        corrupt_count = (
+            spark.read.parquet(target_uri).filter(F.col(CORRUPT_RECORD_COLUMN).isNotNull()).count()
+        )
+        if corrupt_count > 0:
+            raise ValueError(
+                f"Stream table '{table_name}' contains {corrupt_count} corrupt CSV record(s) "
+                f"in {target_uri} (fail_on_corrupt=True)."
+            )
+
+    elapsed_s = time.monotonic() - started_at
+    logger.info(
+        "[Bronze][stream] run_id=%s table=%s uri=%s checkpoint=%s once=%s elapsed_s=%.2f",
+        active_run_id,
+        table_name,
+        target_uri,
+        checkpoint_uri,
+        once,
+        elapsed_s,
+    )

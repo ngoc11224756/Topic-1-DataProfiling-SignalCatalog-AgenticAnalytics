@@ -23,7 +23,8 @@ Raw CSVs (data/raw/)
 
 ### Nguyên tắc thiết kế chính
 - **Bronze giữ nguyên chuỗi thô (`StringType`):** Không tự động ép kiểu khi nạp CSV để tránh việc ngày/số bị lỗi trong bộ dữ liệu cài sẵn $N$ lỗi bị biến thành `NULL` âm thầm.
-- **Có 3 cột truy vết nguồn (lineage) ở Bronze:** `_source_file`, `_dataset_version`, `_ingested_at`.
+- **Có 4 cột kỹ thuật ở Bronze:** 3 cột truy vết nguồn (lineage: `_source_file`, `_dataset_version`, `_ingested_at`) và cột `_corrupt_record` (`mode="PERMISSIVE"`, giữ lại và ghi log cảnh báo các dòng CSV sai cấu trúc thay vì âm thầm xóa).
+- **Kiểm tra schema & tối ưu hiệu năng Spark/Docker:** Tự động bóc **UTF-8 BOM** (`product_category_name_translation.csv`), kiểm tra đủ cột bắt buộc (`EXPECTED_COLUMNS`) fail-fast trước khi chạy Spark, chỉ bật `multiLine=true` cho `order_reviews` để 8 bảng còn lại đọc phân mảnh trên nhiều nhân, nạp song song 9 bảng (`--max-workers`), bật **S3A Magic Committer**, tối ưu PostgreSQL JDBC (`reWriteBatchedInserts=true`, `fetchsize=10000`), và nhúng sẵn 3 gói JAR (`postgresql`, `hadoop-aws`, `spark-hadoop-cloud`) vào `/opt/spark/jars/` để khởi động nhanh và chạy offline.
 - **Phân phiên bản dữ liệu trên MinIO (`dataset_version`):** Khi nhận bộ dữ liệu đánh giá cài sẵn lỗi (ví dụ `eval_v1`), chỉ cần đổi `--dataset-version eval_v1` mà không ghi đè bản gốc `kaggle_v1`.
 - **PostgreSQL chỉ phục vụ tầng Gold + DQ:** Quản lý schema bằng **`yoyo-migrations`**, cấp quyền chỉ đọc (`agent_reader`) cho Agent M4.
 - **Không lưu mật khẩu trong Git:** Toàn bộ thông tin đăng nhập nằm trong file `.env` cục bộ (đã được `.gitignore` chặn).
@@ -76,12 +77,17 @@ Kiểm tra nhanh:
 python -m src.download_data
 ```
 
-### Bước 4: Chạy PySpark ETL nạp Bronze lên MinIO (và chạy migration `yoyo`)
+### Bước 4: Build image & Chạy PySpark ETL nạp Bronze lên MinIO (và chạy migration `yoyo`)
 ```powershell
-# Chế độ batch: nạp toàn bộ 9 file CSV vào s3a://olist-lake/bronze/kaggle_v1/
+# Build image pyspark-etl (chạy lần đầu hoặc khi đổi Dockerfile.pyspark; JAR đã nhúng sẵn trong /opt/spark/jars/)
+docker compose --env-file .env -f docker/docker-compose.yml build pyspark-etl
+
+# Chế độ batch: nạp song song toàn bộ 9 file CSV vào s3a://olist-lake/bronze/kaggle_v1/
+# (Có thể chỉnh số luồng bằng --max-workers 4 hoặc đổi thư mục CSV bằng --input-dir <đường-dẫn>)
 docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --dataset-version kaggle_v1
 
-# Chế độ streaming (mô phỏng micro-batch từ thư mục landing):
+# Chế độ streaming (mô phỏng micro-batch từ thư mục landing; mặc định availableNow không giới hạn số file/batch)
+# (Có thể thêm --max-files-per-trigger N khi chạy cùng --continuous để giới hạn kích thước mỗi micro-batch)
 docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --mode stream --stream-table orders --landing-dir data/lake/landing/orders
 ```
 
@@ -108,6 +114,7 @@ MINIO_OPTS = {
 orders = pd.read_parquet("s3://olist-lake/bronze/kaggle_v1/orders/", storage_options=MINIO_OPTS)
 items = pd.read_parquet("s3://olist-lake/bronze/kaggle_v1/order_items/", storage_options=MINIO_OPTS)
 print(orders.shape, orders.dtypes)
+print("Corrupt rows:", orders["_corrupt_record"].notna().sum())
 ```
 
 ### Cách B — Đọc bằng `PySpark`
@@ -134,7 +141,33 @@ python -m src.common.db
 
 ---
 
-## 6. Dừng hạ tầng khi không dùng
+## 6. Chạy kiểm thử tự động (`pytest`) & Kiểm tra code (`ruff`)
+
+Bộ test trong `tests/` gồm 2 file:
+- **`tests/test_config_and_spark_helpers.py`:** Unit test thuần Python kiểm tra cấu hình Spark/S3A Magic Committer, tham số PostgreSQL JDBC (`reWriteBatchedInserts`, `fetchsize`), tách **UTF-8 BOM** và kiểm tra schema contract (`EXPECTED_COLUMNS`). Chạy rất nhanh trên máy cục bộ và trực tiếp trên GitHub Actions CI (không cần cài `pyspark`).
+- **`tests/test_bronze_ingest.py`:** Integration test chạy **PySpark thật** trên bộ CSV giả lập tạo động trong `tmp_path` (nạp batch song song đủ 9 bảng, bóc BOM, giữ xuống dòng `order_reviews`, giữ nguyên chuỗi thô `"BAD_PRICE"`, bắt dòng lỗi vào `_corrupt_record`, cột lineage, và streaming `availableNow`). Không phụ thuộc `.env`, MinIO hay PostgreSQL.
+
+### A. Kiểm tra lint, format & chạy unit test cục bộ (`.venv`)
+```powershell
+# Windows PowerShell
+.\.venv\Scripts\ruff.exe check .
+.\.venv\Scripts\ruff.exe format --check .
+.\.venv\Scripts\pytest.exe -v
+
+# macOS / Linux (khi đã kích hoạt .venv)
+# ruff check . && ruff format --check . && pytest -v
+```
+> **Lưu ý:** Trên **GitHub Actions CI** (chỉ cài `.[dev]`, không có `pyspark`) hoặc trên **Windows host** (chưa đặt `HADOOP_HOME` / `winutils.exe` để ghi Parquet cục bộ), file `tests/test_bronze_ingest.py` sẽ **tự động skip an toàn** kèm thông báo hướng dẫn chạy trong Docker.
+
+### B. Chạy toàn bộ test (unit test + PySpark thật) trong Docker Linux
+```powershell
+docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoint pytest pyspark-etl -v
+```
+> Thư mục `tests/` đã được bind-mount vào `/app/tests` trong `docker-compose.yml`, nên khi bạn sửa hoặc thêm test mới **không cần rebuild image** (chỉ cần chạy lại lệnh `build pyspark-etl` khi thay đổi `docker/Dockerfile.pyspark`).
+
+---
+
+## 7. Dừng hạ tầng khi không dùng
 ```powershell
 # Dừng container nhưng giữ nguyên dữ liệu trong volume
 docker compose --env-file .env -f docker/docker-compose.yml down

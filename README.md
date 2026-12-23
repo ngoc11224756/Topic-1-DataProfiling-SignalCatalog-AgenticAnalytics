@@ -25,6 +25,7 @@
 │   └── PIPELINE_QUICKSTART.md
 ├── notebooks/      # Các notebook EDA
 ├── src/            # Code lõi (common, download_data, pipeline)
+├── tests/          # Bộ kiểm thử tự động (unit test thuần Python + integration test PySpark)
 ├── sample_data/    # Dữ liệu mẫu gọn nhẹ để test nhanh
 ├── .env.example    # Mẫu cấu hình biến môi trường (không chứa mật khẩu thật)
 ├── pyproject.toml  # Nguồn quản lý dependency duy nhất (không dùng requirements.txt)
@@ -58,15 +59,20 @@ Mở `.env` và tự điền các biến đang để trống:
 
 > **Lưu ý:** Tuyệt đối **không commit `.env`** hoặc dữ liệu raw (`data/`, file `> 5MB`). CI và `.gitignore` đã cấu hình để chặn các file này.
 
-### 3. Bật pre-commit & kiểm tra code trước khi tạo PR
+### 3. Bật pre-commit & kiểm tra code / chạy test trước khi tạo PR
 ```bash
 # Cài pre-commit hook (chỉ cần chạy 1 lần sau khi clone)
 pre-commit install
 
-# Chạy kiểm tra thủ công giống CI
+# Kiểm tra lint & format giống CI
 ruff check .
 ruff format --check .
-pytest
+
+# Chạy unit test thuần Python cục bộ (trên Windows chưa đặt HADOOP_HOME, test PySpark tự skip an toàn)
+pytest -v
+
+# Chạy đầy đủ cả unit test + integration test PySpark trong Docker Linux
+docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoint pytest pyspark-etl -v
 ```
 
 ### 4. Khởi động hạ tầng & Chạy pipeline Bronze (PySpark → MinIO)
@@ -74,16 +80,19 @@ pytest
 # Bật Object Storage (MinIO / pgsty/silo) và PostgreSQL (Serving DB cho Gold + DQ)
 docker compose --env-file .env -f docker/docker-compose.yml up -d minio minio-init postgres
 
+# Build image pyspark-etl (chạy lần đầu hoặc khi đổi Dockerfile.pyspark; JAR đã nhúng sẵn trong /opt/spark/jars/)
+docker compose --env-file .env -f docker/docker-compose.yml build pyspark-etl
+
 # Tải 9 file CSV Olist từ Kaggle về data/raw/
 # (Nếu máy bạn đã có sẵn 9 file CSV Olist, chỉ cần copy vào thư mục data/raw/ — không cần tải lại!)
 python -m src.download_data
 
-# Chạy PySpark ETL nạp dữ liệu thô (chuỗi nguyên bản) lên MinIO + chạy migration yoyo
-# (Hoặc trỏ trực tiếp tới thư mục CSV có sẵn bằng --input-dir <path>)
+# Chạy PySpark ETL nạp dữ liệu thô (chuỗi nguyên bản + _corrupt_record, bóc UTF-8 BOM, nạp song song) + migration yoyo
+# (Hoặc trỏ trực tiếp tới thư mục CSV có sẵn bằng --input-dir <path>, chỉnh số luồng bằng --max-workers 4)
 docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --dataset-version kaggle_v1
 ```
 
-> Xem hướng dẫn chi tiết (chế độ streaming, cách đọc dữ liệu Bronze từ MinIO bằng `pandas` hoặc `PySpark` để làm EDA, và quản lý migration `yoyo`) tại [docs/PIPELINE_QUICKSTART.md](docs/PIPELINE_QUICKSTART.md).
+> Xem hướng dẫn chi tiết (tối ưu Spark/S3A/JDBC, chế độ streaming, cách đọc dữ liệu Bronze từ MinIO bằng `pandas` hoặc `PySpark` để làm EDA, quản lý migration `yoyo`, và cách chạy kiểm thử `pytest`) tại [docs/PIPELINE_QUICKSTART.md](docs/PIPELINE_QUICKSTART.md).
 
 ---
 

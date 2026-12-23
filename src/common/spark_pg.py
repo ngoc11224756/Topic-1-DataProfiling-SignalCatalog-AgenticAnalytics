@@ -2,38 +2,67 @@
 
 from __future__ import annotations
 
-from pyspark.sql import DataFrame, SparkSession
+from typing import TYPE_CHECKING
 
 from src.common.config import Settings, get_settings
+
+if TYPE_CHECKING:
+    from pyspark.sql import DataFrame, SparkSession
+
+
+def build_spark_configs(settings: Settings) -> dict[str, str]:
+    """Build Spark and S3A configuration options from pipeline settings."""
+    use_ssl = settings.minio_endpoint.startswith("https://")
+    configs: dict[str, str] = {
+        "spark.driver.memory": settings.spark_driver_memory,
+        "spark.sql.session.timeZone": "UTC",
+        "spark.sql.shuffle.partitions": "8",
+        # MinIO / S3A configuration
+        "spark.hadoop.fs.s3a.endpoint": settings.minio_endpoint,
+        "spark.hadoop.fs.s3a.access.key": settings.minio_user,
+        "spark.hadoop.fs.s3a.secret.key": settings.minio_password,
+        "spark.hadoop.fs.s3a.path.style.access": "true",
+        "spark.hadoop.fs.s3a.connection.ssl.enabled": str(use_ssl).lower(),
+        "spark.hadoop.fs.s3a.impl": "org.apache.hadoop.fs.s3a.S3AFileSystem",
+        "spark.hadoop.fs.s3a.aws.credentials.provider": (
+            "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider"
+        ),
+        "spark.hadoop.fs.s3a.fast.upload": "true",
+        "spark.hadoop.fs.s3a.connection.maximum": "64",
+    }
+    if settings.spark_packages:
+        configs["spark.jars.packages"] = settings.spark_packages
+    if settings.spark_s3a_magic_committer:
+        configs.update(
+            {
+                "spark.hadoop.fs.s3a.committer.name": "magic",
+                "spark.hadoop.fs.s3a.committer.magic.enabled": "true",
+                "spark.hadoop.mapreduce.outputcommitter.factory.scheme.s3a": (
+                    "org.apache.hadoop.fs.s3a.commit.S3ACommitterFactory"
+                ),
+                "spark.sql.sources.commitProtocolClass": (
+                    "org.apache.spark.internal.io.cloud.PathOutputCommitProtocol"
+                ),
+                "spark.sql.parquet.output.committer.class": (
+                    "org.apache.spark.internal.io.cloud.BindingParquetOutputCommitter"
+                ),
+            }
+        )
+    return configs
 
 
 def get_spark(
     app_name: str | None = None,
     settings: Settings | None = None,
 ) -> SparkSession:
-    cfg = settings or get_settings()
-    use_ssl = cfg.minio_endpoint.startswith("https://")
+    from pyspark.sql import SparkSession
 
-    spark = (
-        SparkSession.builder.appName(app_name or cfg.spark_app_name)
-        .master(cfg.spark_master)
-        .config("spark.driver.memory", cfg.spark_driver_memory)
-        .config("spark.jars.packages", cfg.spark_packages)
-        .config("spark.sql.session.timeZone", "UTC")
-        .config("spark.sql.shuffle.partitions", "8")
-        # MinIO / S3A configuration
-        .config("spark.hadoop.fs.s3a.endpoint", cfg.minio_endpoint)
-        .config("spark.hadoop.fs.s3a.access.key", cfg.minio_user)
-        .config("spark.hadoop.fs.s3a.secret.key", cfg.minio_password)
-        .config("spark.hadoop.fs.s3a.path.style.access", "true")
-        .config("spark.hadoop.fs.s3a.connection.ssl.enabled", str(use_ssl).lower())
-        .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem")
-        .config(
-            "spark.hadoop.fs.s3a.aws.credentials.provider",
-            "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider",
-        )
-        .getOrCreate()
-    )
+    cfg = settings or get_settings()
+    builder = SparkSession.builder.appName(app_name or cfg.spark_app_name).master(cfg.spark_master)
+    for key, value in build_spark_configs(cfg).items():
+        builder = builder.config(key, value)
+
+    spark = builder.getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
     return spark
 
@@ -45,6 +74,8 @@ def jdbc_properties(settings: Settings | None = None) -> dict[str, str]:
         "password": cfg.postgres_password,
         "driver": "org.postgresql.Driver",
         "batchsize": "10000",
+        "reWriteBatchedInserts": "true",
+        "fetchsize": "10000",
     }
 
 
@@ -52,12 +83,16 @@ def read_pg(
     spark: SparkSession,
     table: str,
     settings: Settings | None = None,
+    fetchsize: int | None = None,
 ) -> DataFrame:
     cfg = settings or get_settings()
+    props = jdbc_properties(cfg)
+    if fetchsize is not None:
+        props["fetchsize"] = str(fetchsize)
     return spark.read.jdbc(
         url=cfg.jdbc_url,
         table=table,
-        properties=jdbc_properties(cfg),
+        properties=props,
     )
 
 
