@@ -26,7 +26,17 @@ from src.pipeline.bronze_ingest import run_bronze_batch, run_bronze_stream
 logger = get_logger(__name__)
 
 
-def parse_args() -> argparse.Namespace:
+def _positive_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"Expected a positive integer, got {value!r}") from exc
+    if parsed < 1:
+        raise argparse.ArgumentTypeError(f"Expected a positive integer (>= 1), got {parsed}")
+    return parsed
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     cfg = get_settings()
     parser = argparse.ArgumentParser(
         description="Run the Olist PySpark Bronze -> MinIO pipeline (and Postgres yoyo migrations)."
@@ -76,24 +86,29 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--max-workers",
-        type=int,
+        type=_positive_int,
         default=4,
-        help="Maximum concurrent Bronze table loads in batch mode.",
+        help="Maximum concurrent Bronze table loads in batch mode (>= 1).",
     )
     parser.add_argument(
         "--max-files-per-trigger",
-        type=int,
+        type=_positive_int,
         default=None,
-        help="Maximum CSV files per micro-batch in stream mode (default: unset).",
+        help="Maximum CSV files per micro-batch in stream mode (>= 1; default: unset).",
     )
-    return parser.parse_args()
+    parser.add_argument(
+        "--fail-on-corrupt",
+        action="store_true",
+        help="Fail the run if any CSV row is captured in _corrupt_record.",
+    )
+    return parser.parse_args(argv)
 
 
 def main() -> None:
     configure_logging()
     args = parse_args()
     cfg = get_settings()
-    run_id = generate_run_id("bronze")
+    run_id = generate_run_id("bronze_stream" if args.mode == "stream" else "bronze")
     started_at = time.monotonic()
 
     logger.info(
@@ -123,6 +138,7 @@ def main() -> None:
                 settings=cfg,
                 max_files_per_trigger=args.max_files_per_trigger,
                 run_id=run_id,
+                fail_on_corrupt=args.fail_on_corrupt,
             )
             return
 
@@ -134,6 +150,7 @@ def main() -> None:
             settings=cfg,
             max_workers=args.max_workers,
             run_id=run_id,
+            fail_on_corrupt=args.fail_on_corrupt,
         )
         total_rows = sum(counts.values())
         elapsed_s = time.monotonic() - started_at

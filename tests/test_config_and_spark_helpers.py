@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from src.common.config import DEFAULT_SPARK_PACKAGES, get_settings
+from src.common.logging_utils import configure_logging
 from src.common.spark_pg import build_spark_configs, jdbc_properties
 from src.pipeline.bronze_ingest import (
     EXPECTED_COLUMNS,
@@ -16,6 +19,7 @@ from src.pipeline.bronze_ingest import (
     read_csv_header,
     validate_table_columns,
 )
+from src.pipeline.run_all import parse_args
 
 
 def _set_required_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -127,3 +131,50 @@ def test_validate_table_columns_rejects_missing_and_unknown() -> None:
 def test_bronze_contract_constants() -> None:
     assert MULTILINE_TABLES == frozenset({"order_reviews"})
     assert set(EXPECTED_COLUMNS) == set(RAW_TABLES)
+
+
+def test_read_csv_header_rejects_duplicate_columns(tmp_path: Path) -> None:
+    csv_path = tmp_path / "dup.csv"
+    csv_path.write_text("order_id,customer_id,order_id\n1,2,3\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate header column"):
+        read_csv_header(csv_path)
+
+
+def test_validate_table_columns_rejects_duplicates() -> None:
+    cols = [*EXPECTED_COLUMNS["sellers"], "seller_id"]
+    with pytest.raises(ValueError, match="duplicate column"):
+        validate_table_columns("sellers", cols)
+
+
+def test_parse_args_validates_positive_ints_and_fail_on_corrupt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_required_env(monkeypatch)
+
+    args = parse_args(["--max-workers", "2", "--max-files-per-trigger", "5", "--fail-on-corrupt"])
+    assert args.max_workers == 2
+    assert args.max_files_per_trigger == 5
+    assert args.fail_on_corrupt is True
+
+    for bad_argv in (
+        ["--max-workers", "0"],
+        ["--max-workers", "-3"],
+        ["--max-files-per-trigger", "0"],
+        ["--max-files-per-trigger", "-1"],
+    ):
+        with pytest.raises(SystemExit):
+            parse_args(bad_argv)
+
+
+def test_configure_logging_sets_utc_formatter_on_existing_handlers() -> None:
+    root = logging.getLogger()
+    dummy = logging.StreamHandler()
+    root.addHandler(dummy)
+    try:
+        configure_logging("DEBUG")
+        assert root.level == logging.DEBUG
+        assert dummy.formatter is not None
+        assert dummy.formatter.converter is time.gmtime
+        assert "%(asctime)s" in (dummy.formatter._fmt or "")
+    finally:
+        root.removeHandler(dummy)

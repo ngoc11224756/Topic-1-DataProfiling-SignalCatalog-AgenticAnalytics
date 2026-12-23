@@ -245,3 +245,85 @@ def test_run_bronze_stream_available_now(spark: object, tmp_path: Path) -> None:
     for field in df.schema.fields:
         if field.name != "_ingested_at":
             assert isinstance(field.dataType, StringType)
+
+
+def test_run_bronze_batch_fail_on_corrupt_aborts_before_write(
+    spark: object, tmp_path: Path
+) -> None:
+    raw_dir = tmp_path / "raw"
+    output_dir = tmp_path / "bronze_fail"
+    _write_all_raw_csvs(raw_dir)
+    settings = _make_settings(tmp_path)
+
+    with pytest.raises(ValueError, match="corrupt CSV record"):
+        run_bronze_batch(
+            spark=spark,
+            input_dir=raw_dir,
+            dataset_version="test_v1",
+            settings=settings,
+            max_workers=1,
+            run_id="test_run_fail_corrupt",
+            output_dir=output_dir,
+            fail_on_corrupt=True,
+        )
+
+    assert not (output_dir / "test_v1" / "orders").exists()
+
+
+def test_run_bronze_stream_rejects_mismatched_landing_headers(
+    spark: object, tmp_path: Path
+) -> None:
+    landing_dir = tmp_path / "landing_mismatch" / "sellers"
+    landing_dir.mkdir(parents=True, exist_ok=True)
+    settings = _make_settings(tmp_path)
+
+    (landing_dir / "part1.csv").write_text(
+        "seller_id,seller_zip_code_prefix,seller_city,seller_state\ns1,01001,sao paulo,SP\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    # Reordered columns in second landing file must fail fast instead of silently misaligning
+    (landing_dir / "part2.csv").write_text(
+        "seller_id,seller_city,seller_zip_code_prefix,seller_state\ns2,rio,20000,RJ\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    with pytest.raises(ValueError, match="Header mismatch"):
+        run_bronze_stream(
+            spark=spark,
+            landing_dir=landing_dir,
+            table_name="sellers",
+            dataset_version="stream_v1",
+            once=True,
+            settings=settings,
+            output_dir=tmp_path / "out",
+            checkpoint_dir=tmp_path / "chk",
+        )
+
+
+def test_run_bronze_stream_fail_on_corrupt_raises(spark: object, tmp_path: Path) -> None:
+    landing_dir = tmp_path / "landing_corrupt" / "sellers"
+    landing_dir.mkdir(parents=True, exist_ok=True)
+    settings = _make_settings(tmp_path)
+
+    (landing_dir / "part1.csv").write_text(
+        "seller_id,seller_zip_code_prefix,seller_city,seller_state\n"
+        "s1,01001,sao paulo,SP\n"
+        "s2,01002,sao paulo,SP,EXTRA_BAD_COL\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    with pytest.raises(ValueError, match="corrupt CSV record"):
+        run_bronze_stream(
+            spark=spark,
+            landing_dir=landing_dir,
+            table_name="sellers",
+            dataset_version="stream_v1",
+            once=True,
+            settings=settings,
+            output_dir=tmp_path / "out",
+            checkpoint_dir=tmp_path / "chk",
+            fail_on_corrupt=True,
+        )

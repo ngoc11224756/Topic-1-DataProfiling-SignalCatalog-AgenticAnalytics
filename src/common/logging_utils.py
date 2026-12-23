@@ -13,18 +13,23 @@ _DATE_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
 def configure_logging(level: str | None = None) -> None:
-    """Configure root logging once with UTC timestamps."""
+    """Configure root logging with UTC timestamps (even if handlers already exist)."""
     resolved = (level or os.getenv("LOG_LEVEL", "INFO")).strip().upper()
     numeric_level = getattr(logging, resolved, logging.INFO)
     root = logging.getLogger()
 
+    formatter = logging.Formatter(_LOG_FORMAT, datefmt=_DATE_FORMAT)
+    formatter.converter = time.gmtime
+
     if not root.handlers:
-        logging.basicConfig(level=numeric_level, format=_LOG_FORMAT, datefmt=_DATE_FORMAT)
-        for handler in root.handlers:
-            if handler.formatter is not None:
-                handler.formatter.converter = time.gmtime
+        handler = logging.StreamHandler()
+        handler.setFormatter(formatter)
+        root.addHandler(handler)
     else:
-        root.setLevel(numeric_level)
+        for handler in root.handlers:
+            handler.setFormatter(formatter)
+
+    root.setLevel(numeric_level)
 
 
 def get_logger(name: str) -> logging.Logger:
