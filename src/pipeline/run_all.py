@@ -17,23 +17,13 @@ import argparse
 import time
 from pathlib import Path
 
-from src.common.config import get_settings
+from src.common.config import get_settings, positive_int
 from src.common.db import apply_migrations
 from src.common.logging_utils import configure_logging, generate_run_id, get_logger
 from src.common.spark_pg import get_spark
 from src.pipeline.bronze_ingest import run_bronze_batch, run_bronze_stream
 
 logger = get_logger(__name__)
-
-
-def _positive_int(value: str) -> int:
-    try:
-        parsed = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(f"Expected a positive integer, got {value!r}") from exc
-    if parsed < 1:
-        raise argparse.ArgumentTypeError(f"Expected a positive integer (>= 1), got {parsed}")
-    return parsed
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -86,13 +76,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--max-workers",
-        type=_positive_int,
+        type=positive_int,
         default=4,
         help="Maximum concurrent Bronze table loads in batch mode (>= 1).",
     )
     parser.add_argument(
         "--max-files-per-trigger",
-        type=_positive_int,
+        type=positive_int,
         default=None,
         help="Maximum CSV files per micro-batch in stream mode (>= 1; default: unset).",
     )
