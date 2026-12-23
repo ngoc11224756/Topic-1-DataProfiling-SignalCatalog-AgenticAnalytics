@@ -1,0 +1,238 @@
+"""Orchestrator for the Silver layer: runs all 8 canonical Silver transforms."""
+
+from __future__ import annotations
+
+import time
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING
+
+from src.common.config import Settings, get_settings
+from src.common.logging_utils import format_summary_table, generate_run_id, get_logger
+from src.pipeline.silver.config import (
+    DEFAULT_MAX_RECORDS_PER_FILE,
+    DEFAULT_MAX_SHIPPING_LIMIT_DAYS,
+    DEFAULT_SPLIT_CART_SECONDS,
+    DEFAULT_STABLE_WINDOW_END,
+    DEFAULT_STABLE_WINDOW_START,
+    SILVER_MANIFEST_NAME,
+    SilverConfig,
+    SilverRunContext,
+    SilverRunReport,
+    SilverTableStats,
+)
+from src.pipeline.silver.dimensions import (
+    build_customers,
+    build_dim_geolocation,
+    build_products,
+    build_sellers,
+)
+from src.pipeline.silver.facts import (
+    build_order_items,
+    build_order_payments,
+    build_order_reviews,
+    build_orders,
+    load_orders_typed,
+)
+from src.pipeline.silver.helpers import load_id_lookup, table_status_badge, write_manifest
+
+if TYPE_CHECKING:
+    from pyspark.sql import DataFrame, SparkSession
+
+logger = get_logger(__name__)
+
+
+def run_silver(
+    spark: SparkSession,
+    dataset_version: str | None = None,
+    settings: Settings | None = None,
+    bronze_base_uri: str | None = None,
+    silver_base_uri: str | None = None,
+    on_corrupt: str = "quarantine",
+    stable_window_start: str = DEFAULT_STABLE_WINDOW_START,
+    stable_window_end: str = DEFAULT_STABLE_WINDOW_END,
+    split_cart_seconds: int = DEFAULT_SPLIT_CART_SECONDS,
+    max_shipping_limit_days: int = DEFAULT_MAX_SHIPPING_LIMIT_DAYS,
+    max_records_per_file: int = DEFAULT_MAX_RECORDS_PER_FILE,
+    silver_config: SilverConfig | None = None,
+    run_id: str | None = None,
+) -> SilverRunReport:
+    """Transform all 9 Bronze Parquet tables into 8 canonical Silver Parquet tables."""
+    silver_cfg = silver_config or SilverConfig(
+        on_corrupt=on_corrupt,
+        stable_window_start=stable_window_start,
+        stable_window_end=stable_window_end,
+        split_cart_seconds=split_cart_seconds,
+        max_shipping_limit_days=max_shipping_limit_days,
+        max_records_per_file=max_records_per_file,
+    )
+    cfg = settings or get_settings()
+    ver = dataset_version or cfg.dataset_version
+    resolved_run_id = run_id or generate_run_id("silver")
+    processed_at_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    started_at = time.monotonic()
+
+    ctx = SilverRunContext(
+        dataset_version=ver,
+        run_id=resolved_run_id,
+        processed_at_iso=processed_at_iso,
+        silver_cfg=silver_cfg,
+        settings=cfg,
+        bronze_base_uri=bronze_base_uri,
+        silver_base_uri=silver_base_uri,
+    )
+
+    logger.info(
+        "[Silver] Starting run_id=%s version=%s bronze=%s silver=%s on_corrupt=%s max_records=%d",
+        ctx.run_id,
+        ctx.dataset_version,
+        ctx.resolved_bronze_base,
+        ctx.resolved_silver_base,
+        ctx.silver_cfg.on_corrupt,
+        ctx.silver_cfg.max_records_per_file,
+    )
+
+    table_stats: dict[str, SilverTableStats] = {}
+    geo_zip_lookup: DataFrame | None = None
+    products_id_lookup: DataFrame | None = None
+    sellers_id_lookup: DataFrame | None = None
+    orders_typed: DataFrame | None = None
+
+    try:
+        # 1. dim_geolocation (built first so customers & sellers can broadcast-check zip matches).
+        table_stats["dim_geolocation"] = build_dim_geolocation(spark, ctx)
+        geo_zip_lookup = load_id_lookup(
+            spark, ctx.silver_uri("dim_geolocation"), "zip_code_prefix", "_geo_zip"
+        )
+
+        # 2. customers
+        table_stats["customers"] = build_customers(spark, ctx, geo_zip_lookup)
+
+        # 3. sellers
+        table_stats["sellers"] = build_sellers(spark, ctx, geo_zip_lookup)
+        sellers_id_lookup = load_id_lookup(
+            spark, ctx.silver_uri("sellers"), "seller_id", "_sell_id"
+        )
+
+        # 4. products (joins supplemented translation table).
+        table_stats["products"] = build_products(spark, ctx)
+        products_id_lookup = load_id_lookup(
+            spark, ctx.silver_uri("products"), "product_id", "_prod_id"
+        )
+
+        # 5. Cache typed orders once for order_items, order_payments, order_reviews, and orders.
+        (
+            orders_typed,
+            orders_input_rows,
+            orders_corrupt_rows,
+            orders_null_pk_quarantined,
+        ) = load_orders_typed(spark, ctx)
+        orders_typed = orders_typed.cache()
+
+        # 6. order_items
+        table_stats["order_items"] = build_order_items(
+            spark, ctx, orders_typed, products_id_lookup, sellers_id_lookup
+        )
+
+        # 7. order_payments
+        table_stats["order_payments"] = build_order_payments(spark, ctx, orders_typed)
+
+        # 8. order_reviews (kept separate from silver/orders to prevent future leakage).
+        table_stats["order_reviews"] = build_order_reviews(spark, ctx, orders_typed)
+
+        # 9. orders (1:1 customers + pre-aggregated items & payments, no reviews join).
+        table_stats["orders"] = build_orders(
+            spark,
+            ctx,
+            orders_typed=orders_typed,
+            orders_input_rows=orders_input_rows,
+            orders_corrupt_rows=orders_corrupt_rows,
+            orders_null_pk_quarantined=orders_null_pk_quarantined,
+        )
+
+        report = SilverRunReport(
+            run_id=ctx.run_id,
+            dataset_version=ctx.dataset_version,
+            bronze_base_uri=ctx.resolved_bronze_base,
+            silver_base_uri=ctx.resolved_silver_base,
+            tables=table_stats,
+            total_elapsed_s=time.monotonic() - started_at,
+        )
+        write_manifest(spark, report, f"{ctx.resolved_silver_base}/{SILVER_MANIFEST_NAME}")
+    finally:
+        for df in (geo_zip_lookup, sellers_id_lookup, products_id_lookup, orders_typed):
+            if df is not None:
+                df.unpersist()
+
+    _log_silver_summary(report)
+    return report
+
+
+def _log_silver_summary(report: SilverRunReport) -> None:
+    headers = (
+        "Table",
+        "Input",
+        "Output",
+        "Corrupt",
+        "NullPK",
+        "DupDrop",
+        "CastErr",
+        "OrphanFK",
+        "Flagged",
+        "Time",
+        "Status",
+    )
+    rows: list[list[str]] = []
+    worst_status = "OK"
+    for stats in report.tables.values():
+        status = table_status_badge(stats)
+        if status == "FAIL":
+            worst_status = "FAIL"
+        elif status == "WARN" and worst_status != "FAIL":
+            worst_status = "WARN"
+        rows.append(
+            [
+                stats.table,
+                f"{stats.input_rows:,}",
+                f"{stats.output_rows:,}",
+                f"{stats.corrupt_rows:,}",
+                f"{stats.null_pk_quarantined:,}",
+                f"{stats.duplicate_pk_dropped:,}",
+                f"{stats.cast_error_rows:,}",
+                f"{stats.orphan_fk_rows:,}",
+                f"{stats.flagged_rows:,}",
+                f"{stats.elapsed_s:.2f}s",
+                status,
+            ]
+        )
+
+    all_stats = list(report.tables.values())
+    rows.append(
+        [
+            "TOTAL",
+            f"{sum(s.input_rows for s in all_stats):,}",
+            f"{sum(s.output_rows for s in all_stats):,}",
+            f"{sum(s.corrupt_rows for s in all_stats):,}",
+            f"{sum(s.null_pk_quarantined for s in all_stats):,}",
+            f"{sum(s.duplicate_pk_dropped for s in all_stats):,}",
+            f"{sum(s.cast_error_rows for s in all_stats):,}",
+            f"{sum(s.orphan_fk_rows for s in all_stats):,}",
+            f"{sum(s.flagged_rows for s in all_stats):,}",
+            f"{report.total_elapsed_s:.2f}s",
+            worst_status,
+        ]
+    )
+    summary = format_summary_table(
+        title=(
+            f"[Silver] Run Summary | run_id={report.run_id} "
+            f"| version={report.dataset_version} | status={worst_status}"
+        ),
+        headers=headers,
+        rows=rows,
+        right_align={1, 2, 3, 4, 5, 6, 7, 8, 9},
+    )
+    if worst_status == "FAIL":
+        logger.error("\n%s", summary)
+    elif worst_status == "WARN":
+        logger.warning("\n%s", summary)
+    else:
+        logger.info("\n%s", summary)
