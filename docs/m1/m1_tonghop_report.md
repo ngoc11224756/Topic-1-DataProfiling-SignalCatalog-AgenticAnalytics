@@ -1,35 +1,242 @@
-# Báo cáo tổng hợp M1: Hiểu dữ liệu Olist
+# Báo cáo M1: Đánh giá dữ liệu Olist
 
-Tổng hợp kết quả M1 của cả nhóm. Nguồn: Bronze `kaggle_v1` (9 bảng chuỗi thô do `bronze_ingest.py` nạp từ CSV). Số liệu lấy từ [`notebooks/01_m1_eda.ipynb`](../../notebooks/01_m1_eda.ipynb) (khám phá, sổ vấn đề) và [`notebooks/02_m1_eda_checks.ipynb`](../../notebooks/02_m1_eda_checks.ipynb) (giả thuyết và kiểm chứng). Danh sách vấn đề dạng văn bản ở [`docs/m1_issues.md`](m1_issues.md), bảng đầy đủ ở [`docs/eda/results/`](../eda/results/).
+| | |
+|---|---|
+| **Dự án** | Chủ đề 1: Data Profiling → Signal Catalog → Agentic Analytics |
+| **Giai đoạn** | M1: Hiểu dữ liệu |
+| **Nhóm** | Phạm Thị Hồng Ngọc, Hoàng Minh Diệp, Trần Thanh Long, Nguyễn Văn Quốc |
+| **Cập nhật** | 23/12/2026 (theo quyết định họp nhóm 23/12) |
+| **Nguồn số liệu** | [`notebooks/01_m1_eda.ipynb`](../../notebooks/01_m1_eda.ipynb), [`notebooks/02_m1_eda_checks.ipynb`](../../notebooks/02_m1_eda_checks.ipynb), bảng kết quả ở [`docs/eda/results/`](../eda/results/) và schema `dq` trong PostgreSQL |
 
-## 0. Tóm tắt để duyệt M1
+## Tóm tắt
 
-**Đầu ra M1 theo README** ("notebook profiling + danh sách vấn đề bằng văn bản"):
+Bộ dữ liệu Olist (9 bảng, khoảng 1,55 triệu dòng, đơn hàng từ 09/2016 đến 10/2018) **đủ tốt để làm Signal Catalog ở M2**, với ba điều kiện:
 
-| Yêu cầu | Ở đâu | Trạng thái |
+1. **Chỉ dùng giai đoạn 01/2017 – 08/2018.** Hai đầu dữ liệu quá thưa hoặc bị cắt. Ngày mốc tính tín hiệu là `as_of_date = 2018-08-31`.
+2. **Gộp bảng con về mức đơn trước khi nối.** Nối thẳng `order_items` với `order_payments` làm tiền hàng tăng 4,6%. Đây là lỗi dễ mắc nhất và ảnh hưởng trực tiếp đến doanh thu.
+3. **Bỏ 261.831 dòng trùng hoàn toàn trong `geolocation`** (26% bảng) và gộp một toạ độ cho mỗi mã ZIP.
+
+Quét tự động ghi nhận **91 phát hiện**. Sau khi kiểm chứng: **2 P0, 34 P1, 55 P2**. Phần lớn bất thường là đặc điểm thật của nghiệp vụ, không phải lỗi. Ví dụ: ngày duyệt được ghi trễ, khảo sát gửi theo ngày hẹn giao, tiền trả dư do lãi trả góp. Các trường hợp này được giữ lại và gắn cờ. Lỗi thật chiếm dưới 0,3% số đơn.
+
+Phát hiện nghiệp vụ đáng chú ý nhất: **giao trễ kéo điểm đánh giá xuống rõ rệt**. Đơn giao sớm hơn ngày hẹn được trung bình 4,29 sao; đơn trễ hơn 7 ngày chỉ còn 1,70 sao, và 79% trong số đó bị 1–2 sao. Tỷ lệ giao trễ (tháng 1–8) tăng từ 3,50% năm 2017 lên 7,73% năm 2018. Đây là ứng viên tín hiệu mạnh cho M2.
+
+## 1. Phạm vi và phương pháp
+
+### 1.1 Dữ liệu
+
+Bộ Olist Brazilian E-Commerce (Kaggle), nạp nguyên dạng chuỗi vào tầng Bronze (`bronze_ingest.py`, phiên bản `kaggle_v1`). M1 đọc trực tiếp Bronze, chưa qua làm sạch, để thấy đúng tình trạng gốc.
+
+| Bảng | Số dòng | Một dòng là |
+|---|---:|---|
+| orders | 99.441 | một đơn hàng |
+| order_items | 112.650 | một món trong đơn |
+| order_payments | 103.886 | một lượt thanh toán |
+| order_reviews | 99.224 | một đánh giá của một đơn |
+| customers | 99.441 | một mã khách theo đơn |
+| products | 32.951 | một sản phẩm |
+| sellers | 3.095 | một người bán |
+| geolocation | 1.000.163 | một toạ độ của một mã ZIP (không có khoá) |
+| product_category_name_translation | 71 | một danh mục |
+
+Ý nghĩa từng cột ở [Phụ lục A](#phụ-lục-a-từ-điển-dữ-liệu).
+
+### 1.2 Cách làm
+
+Hai bước, mỗi bước một notebook:
+
+1. **Quét tự động** (notebook 01). Kiểm tra theo 5 tiêu chí chất lượng: đầy đủ, hợp lệ, duy nhất, nhất quán, ổn định theo thời gian. Các kiểm tra chạy tổng quát theo kiểu cột nên dùng được cho dữ liệu khác. Chỉ phần quy tắc nghiệp vụ (mục 05.4) là riêng cho Olist. Mỗi phát hiện được xếp nhận định ban đầu và mức ưu tiên.
+2. **Kiểm chứng** (notebook 02). Với mỗi bất thường lớn, đặt giả thuyết nghiệp vụ và truy vấn lại để xác nhận. Kết quả ghi vào cột `verdict_final`, `priority_final`.
+
+Mọi con số trong notebook và báo cáo đều sinh từ code, không ghi tay, nên vẫn đúng khi thay bộ dữ liệu.
+
+### 1.3 Cách xếp mức
+
+| Mức | Tiêu chí |
+|---|---|
+| **P0** | Lỗi thật, độ nặng cao hoặc ảnh hưởng ≥ 1% số dòng. Phải xử lý trước khi dùng. |
+| **P1** | Lỗi thật mức trung bình, hoặc đặc thù nghiệp vụ cần gắn cờ. Đặc thù tự nhiên tối đa P1. |
+| **P2** | Ghi nhận (ngoại lai, giá trị hiếm, thiếu nhẹ), đã có cách xử lý mặc định. |
+
+### 1.4 Đầu ra và cách chạy lại
+
+| Đầu ra | Vị trí |
+|---|---|
+| Notebook profiling (có kết quả và nhận xét) | `notebooks/01_m1_eda.ipynb`, `notebooks/02_m1_eda_checks.ipynb` |
+| Bảng kết quả (91 phát hiện, quy tắc làm sạch, drift, …) | `docs/eda/results/*.csv` |
+| Bảng profiling trong DB | 10 bảng `dq.eda_*` trong PostgreSQL (ví dụ `dq.eda_issues`, `dq.eda_cleaning_rules`), tài khoản `agent_reader` đọc được |
+| Sổ vấn đề (25 vấn đề chính) | [`docs/m1/m1_issues.md`](m1_issues.md) |
+
+Chạy lại toàn bộ: `python -m src.pipeline.profiling --execute` (chạy lại 2 notebook rồi nạp vào schema `dq`). Hướng dẫn đầy đủ ở README, mục 5.
+
+## 2. Tổng quan dữ liệu
+
+### 2.1 Cấu trúc và khoá
+
+- `orders` là bảng trung tâm. `customer_id` là mã khách **riêng của từng đơn** (quan hệ 1:1). Khách thật là `customer_unique_id`: 96.096 khách.
+- `order_items`, `order_payments`, `order_reviews` đều có nhiều dòng cho một đơn. **Phải gộp về mức đơn trước khi nối với nhau.**
+- `order_reviews`: `review_id` đứng riêng không duy nhất. Khoá đúng là `(review_id, order_id)`.
+- `geolocation` không có khoá; một ZIP có trung vị 29 dòng.
+- Toàn vẹn tham chiếu tốt: không có đơn nào trỏ tới khách không tồn tại. 13 sản phẩm thuộc 2 danh mục thiếu bản dịch; 278 ZIP khách và 7 ZIP người bán không có trong `geolocation`.
+
+### 2.2 Khung thời gian
+
+![Số đơn theo tháng](../eda/results/figures/EDA-TIM-01_monthly.png)
+
+- Giai đoạn dùng được: **01/2017 – 08/2018**.
+- 2016 rất thưa (11/2016 không có đơn). 09–10/2018 chỉ có 20 đơn, không đơn nào đã giao: dữ liệu bị cắt.
+- Ngày đông đơn nhất là Black Friday 24/11/2017 (1.176 đơn). Đây là đợt khuyến mại, không coi là ngoại lai.
+
+## 3. Chất lượng dữ liệu theo 5 tiêu chí
+
+### 3.1 Đầy đủ
+
+![Các cột thiếu nhiều nhất](../eda/results/figures/EDA-NUL-01_null_top.png)
+
+- Thiếu nhiều nhất là bình luận đánh giá: tiêu đề 88%, nội dung 59%. Ô tiêu đề chỉ có trên form từ 05/2018, nên tỷ lệ thiếu theo kỳ giảm 100% → 100% → 91% → 62%. **Không so tỷ lệ có bình luận giữa hai giai đoạn.**
+- Các ngày giao hàng thiếu 1,8–3,0%, đúng ở đơn chưa giao hoặc bị huỷ.
+- 610 sản phẩm (1,85%) thiếu danh mục và 3 thuộc tính mô tả cùng lúc, chiếm khoảng 1,3% doanh thu.
+- Số thiếu đã tính cả ô "thiếu ẩn" (`NA`, `-`, chuỗi rỗng).
+
+### 3.2 Hợp lệ
+
+- Mã ZIP có số 0 đứng đầu ở 24% khách và 33% người bán. Phải giữ dạng chuỗi 5 ký tự, không ép sang số.
+- 4 dòng `shipping_limit_date` năm 2020 (nhập sai); 4 sản phẩm nặng 0 g; 42 toạ độ ngoài Brazil (11 điểm là đảo Fernando de Noronha, 31 điểm geocode sai).
+- Lỗi chính tả trong tên: cột `product_name_lenght`, `product_description_lenght` và 4 tên danh mục tiếng Anh.
+- Không có giá ≤ 0.
+
+### 3.3 Duy nhất
+
+- `geolocation`: 261.831 dòng trùng hoàn toàn (26%). **P0.**
+- Tên thành phố có nhiều cách viết (khác dấu, hoa thường). Sau chuẩn hoá, số ZIP mang nhiều tên giảm từ 8.554 còn 550.
+- 547 đơn có nhiều đánh giá: phần lớn do đơn tách giỏ dùng chung đánh giá, phần còn lại là khách đánh giá lại.
+
+### 3.4 Nhất quán
+
+- **Thứ tự quy trình.** 250 đơn sai thứ tự thật: 166 giao vận chuyển trước lúc mua, 61 khách nhận trước lúc duyệt, 23 khách nhận trước khi giao vận chuyển.
+- **Ngày duyệt ghi trễ.** 1.359 đơn giao vận chuyển trước lúc duyệt. 66% lệch dưới 24 giờ: ngày duyệt được ghi muộn, không phải lỗi quy trình. Trong đó 227 đơn trùng với nhóm 250 ở trên.
+- **Trạng thái mâu thuẫn ngày:** 30 đơn (ví dụ 14 đơn delivered thiếu ngày duyệt, 6 đơn canceled có ngày nhận).
+- **Đánh giá.** 64 đánh giá tạo trước ngày mua. 5.126 đánh giá (5,2% đơn delivered) tạo trước ngày nhận hàng, do khảo sát gửi theo ngày hẹn giao.
+- **Thanh toán lệch tiền hàng** quá 1 BRL ở 249 đơn: 232 đơn trả dư (98,7% là trả góp, do lãi) và 17 đơn trả thiếu chưa rõ lý do.
+- 775 đơn không có dòng hàng (chủ yếu unavailable, canceled).
+
+### 3.5 Ổn định theo thời gian
+
+Chia mỗi bảng thành 4 kỳ có số dòng bằng nhau, so phân phối từng kỳ với kỳ 1 bằng PSI (cột số) và TVD (cột phân loại).
+
+- Phí ship tăng rõ (PSI 0,38): phí mỗi kg tăng 17% trong khi hàng nhẹ đi.
+- Tỷ lệ thiếu tiêu đề bình luận đổi mạnh do thay form (mục 3.1).
+- Các cột còn lại ổn định.
+
+## 4. Kiểm chứng giả thuyết
+
+Notebook 02 kiểm chứng 6 nhóm bất thường lớn nhất. Cột "Còn lại" là số dòng vẫn chưa giải thích được sau khi kiểm chứng.
+
+| Bất thường | Ban đầu | Giải thích | Còn lại |
+|---|---:|---|---:|
+| Giao vận chuyển trước lúc duyệt | 1.359 | Ngày duyệt ghi trễ | 166 (giao trước cả lúc mua) |
+| Hạn giao năm 2020 | 4 | Nhập sai năm | 0 |
+| Đánh giá trước ngày mua | 64 | 40 dùng chung `review_id` với đơn khác của cùng khách | 24 |
+| Thanh toán lệch tiền hàng | 249 | Lãi trả góp | 17 |
+| Toạ độ ngoài Brazil | 42 | 11 đảo thật, 31 geocode sai | 0 |
+| Tên thành phố nhiều cách viết | 8.554 ZIP | Khác dấu, hoa thường | 550 ZIP |
+
+Quy tắc làm sạch tương ứng nằm trong [`cleaning_rules.csv`](../eda/results/cleaning_rules.csv), mỗi quy tắc gắn với mã vấn đề (`issue_id`). Đây là đầu vào cho tầng Silver.
+
+## 5. Vấn đề và cách xử lý
+
+### 5.1 Nguyên tắc xử lý
+
+Nhóm thống nhất 4 mức, áp dụng cho mọi vấn đề:
+
+1. **Chỉ xoá dòng trùng y hệt.**
+2. **Giá trị sai không cứu được:** để null và gắn cờ.
+3. **Bất thường có thể là thật:** giữ nguyên và gắn cờ.
+4. **Loại khỏi phép tính** ở tầng Gold hoặc trong truy vấn, không loại ở Silver.
+
+### 5.2 Bảng xử lý
+
+Cách xử lý cuối cùng, đã chốt ở họp nhóm 23/12. Chi tiết và người thực hiện ở [`docs/m2/plan_m2.md`](../m2/plan_m2.md).
+
+| Vấn đề | Quy mô | Mức | Cách xử lý | Cờ hoặc cột |
+|---|---|---|---|---|
+| Nối bảng con làm nhân dòng | +4,6% tiền hàng | **P0** | Gộp về mức đơn trước khi nối | – |
+| `geolocation` trùng hoàn toàn | 261.831 dòng | **P0** | Xoá dòng trùng; một toạ độ trung vị mỗi ZIP | – |
+| Sai thứ tự quy trình | 250 đơn | P1 | Giữ; loại khỏi chỉ số thời gian | `has_timestamp_anomaly` |
+| Ngày duyệt ghi trễ | 1.132 đơn (1.359 trừ 227 đã thuộc nhóm trên) | P1 | Giữ và vẫn tính; thời gian xử lý tính từ lúc mua | `is_approval_logged_late` |
+| Trạng thái mâu thuẫn ngày | 30 đơn | P1 | Giữ, gắn cờ | `has_status_date_conflict` |
+| Đánh giá trước ngày mua | 64 đánh giá | P1 | Giữ; không dùng khi tính điểm | `has_review_before_purchase` |
+| Đánh giá trước ngày nhận | 5.126 đánh giá | P2 | Giữ, gắn cờ | `is_reviewed_before_delivery` |
+| Một đơn nhiều đánh giá | 547 đơn | P1 | Khoá `(review_id, order_id)`; điểm của đơn lấy đánh giá trả lời muộn nhất | `has_multiple_reviews` |
+| Điểm đánh giá trung bình | 2.863 đánh giá của đơn chưa giao/huỷ | – | `avg_review_score` chỉ tính đơn giao hợp lệ; `last_review_score` tính mọi đơn; chỉ lấy đánh giá đến 31/08/2018 | – |
+| Sản phẩm thiếu danh mục | 610 sản phẩm, 1,3% doanh thu | P1 | Không xoá; null ở Silver, hiển thị `'unknown'` ở Gold | `is_category_missing` |
+| Danh mục thiếu bản dịch | 13 sản phẩm | P1 | Bù bản dịch; dùng LEFT JOIN | – |
+| Thanh toán lệch tiền hàng | 232 trả dư, 17 trả thiếu | P1 | Trả dư do trả góp là bình thường; trả thiếu gắn cờ | `is_installment_interest_overpay`, `has_payment_mismatch` |
+| Tên thành phố nhiều cách viết | 8.554 ZIP | P1 | Giữ tên gốc, thêm cột chuẩn hoá để gom nhóm | `city`, `city_norm` |
+| Lỗi chính tả tên cột, danh mục | 2 cột, 4 danh mục | P1 | Đổi sang tên đúng ở Silver (`*_length`) | – |
+| Hạn giao năm 2020 | 4 dòng | P1 | Đặt null, gắn cờ | – |
+| Sản phẩm nặng 0 g | 4 sản phẩm | P1 | Đặt null | – |
+| Toạ độ ngoài Brazil | 42 điểm | P1 | Giữ 11 điểm đảo; 31 điểm sai đặt null | – |
+| Mã ZIP mất số 0 đầu | 24–33% dòng | P2 | Giữ chuỗi 5 ký tự | – |
+| Lượt thanh toán đầu | 80 đơn không có lượt số 1 | P2 | Lấy lượt đầu bằng `ROW_NUMBER()`, không lọc `= 1` | – |
+| Đơn không có dòng hàng | 775 đơn | P1 | Loại khỏi doanh thu | – |
+| Leak theo ngày mốc | 59 đơn mua trước mốc, giao sau mốc | – | Đơn chỉ tính là đã giao khi ngày giao ≤ `as_of_date` | `as_of_date = 2018-08-31` |
+
+Danh sách đầy đủ 25 vấn đề (mô tả, số dòng, ảnh hưởng, người xác nhận) ở [`m1_issues.md`](m1_issues.md). Toàn bộ 91 phát hiện ở [`issues.csv`](../eda/results/issues.csv).
+
+## 6. Phát hiện nghiệp vụ
+
+### 6.1 Giao trễ và điểm đánh giá
+
+Đơn đã giao, điểm đánh giá lấy theo đánh giá mới nhất của mỗi đơn, độ trễ tính theo ngày so với ngày hẹn.
+
+| Thời điểm giao so với ngày hẹn | Số đơn | Điểm trung bình | Tỷ lệ 1–2 sao |
+|---|---:|---:|---:|
+| Sớm hơn | 88.163 | 4,29 | 9,2% |
+| Đúng ngày | 1.280 | 4,03 | 12,4% |
+| Trễ 1–3 ngày | 1.852 | 3,29 | 32,1% |
+| Trễ 4–7 ngày | 1.748 | 2,10 | 67,7% |
+| Trễ hơn 7 ngày | 2.781 | 1,70 | 79,3% |
+
+Điểm giảm đều theo độ trễ. Chỉ cần trễ 1–3 ngày, tỷ lệ đánh giá xấu đã gấp 3,5 lần đơn giao sớm. Đây là căn cứ cho các tín hiệu về giao hàng ở M2 và cho mô hình dự đoán ở M3.
+
+### 6.2 Xu hướng giao trễ
+
+- Tỷ lệ giao trễ chung: 6,8% đơn đã giao.
+- So cùng tháng 1–8: **3,50% năm 2017, 7,73% năm 2018**, tức tăng hơn gấp đôi.
+- Các tháng trễ cao bất thường: 11/2017 (sau Black Friday), 02/2018, 03/2018.
+
+![Vận hành theo tháng](../eda/results/figures/EDA-OLI-06_monthly_ops.png)
+
+### 6.3 Khách hàng
+
+- 96.096 khách thật, nhưng chỉ khoảng 3% mua từ 2 đơn trở lên. Với ngưỡng gộp đơn thật ≤ 24 giờ (chốt ở M2), còn 1.991 khách mua lại (2,13%).
+- Hệ quả: tín hiệu dựa trên lịch sử mua lặp sẽ rất thưa. Churn cần định nghĩa cẩn thận ở M2.
+
+### 6.4 Phí ship
+
+Phí ship tăng theo thời gian trong khi hàng nhẹ đi (phí mỗi kg +17%). Tỷ lệ phí ship trên giá và tương quan với cân nặng sẽ được xem xét làm tín hiệu ở M2.
+
+## 7. Hạn chế
+
+- Ngoại lai (IQR) và drift chỉ là tín hiệu thống kê. 41 phát hiện "cần xác nhận" đều ở P2 và sẽ thành ngưỡng của bộ kiểm tra chất lượng ở M3.
+- Phát hiện tên gần trùng chỉ bắt khác dấu và hoa thường, không bắt lỗi gõ (ví dụ `sao pualo`).
+- Tiền đang tính bằng `double` (đã làm tròn xu khi so sánh), chưa chuyển sang decimal.
+- Dữ liệu chỉ gồm sản phẩm và người bán đã có đơn. Chatbot ở M4 phải từ chối câu hỏi "sản phẩm hoặc người bán nào chưa bán được".
+- Ngưỡng TVD đang dùng chung với ngưỡng PSI, chưa hiệu chỉnh riêng.
+
+## 8. Bàn giao sang M2
+
+| Hạng mục | Người nhận | Đầu vào từ M1 |
 |---|---|---|
-| 1.1 Tổng quan dữ liệu, ý nghĩa cột | Notebook 01 mục 01; data dictionary (mục 1 dưới đây) | Đạt |
-| 1.2 Grain và khoá, bẫy nối bảng | Notebook 01 mục 02, 05.1, EDA-OLI-01 | Đạt |
-| 1.3 Thiếu dữ liệu, có quan trọng không | Notebook 01 mục 03, drift null ở 05.3 | Đạt |
-| 1.4 Phân phối, ngoại lai | Notebook 01 mục 04 | Đạt |
-| 1.5 Bất thường (thứ tự ngày, quy tắc nghiệp vụ, độ phủ, drift) | Notebook 01 mục 05; kiểm chứng ở notebook 02 | Đạt |
-| 1.6 Danh sách vấn đề: mô tả, mức độ, ảnh hưởng | Sổ vấn đề `m1_issues.md` (25 vấn đề); bản đầy đủ 91 phát hiện ở `issues.csv` (có cột `impact`) | Đạt |
-| 3 câu hỏi tự kiểm tra | Notebook 01 mục 08 (số in từ code); mục 3 dưới đây | Đạt |
-| Bảng profiling trong DB, sinh từ pipeline (OJT) | `python -m src.pipeline.profiling` chạy lại 2 notebook (`--execute`) và nạp 10 bảng `dq.eda_*` (ví dụ `dq.eda_issues`, `dq.eda_cleaning_rules`) | Đạt |
+| Tầng Silver theo quy tắc làm sạch | Long | `cleaning_rules.csv`, bảng xử lý mục 5.2 |
+| Định nghĩa tín hiệu và Feature Card | Ngọc, Diệp, Quốc | Phát hiện mục 3 và 6; ngày mốc `as_of_date = 2018-08-31` |
+| Ngưỡng của bộ kiểm tra chất lượng (M3) | Cả nhóm | 41 phát hiện P2 "cần xác nhận" trong `dq.eda_issues` |
 
-**Kết quả chính:** 91 phát hiện; sau kiểm chứng còn **P0 2 · P1 34 · P2 55**. Hai việc P0 là bỏ 261.831 dòng trùng trong `geolocation` và gộp bảng con về mức đơn trước khi nối (nối thẳng làm tiền hàng tăng 4,6%). Giai đoạn dùng được: **01/2017 – 08/2018**.
+Kế hoạch chi tiết và thứ tự phụ thuộc ở [`docs/m2/plan_m2.md`](../m2/plan_m2.md).
 
-**Đánh giá theo góc PM:**
-- **Rủi ro chấm điểm đã xử lý.** Dữ liệu sẽ bị thay bằng bản cài lỗi, nên mọi số liệu trong notebook, phần "Nhận xét" và `m1_issues.md` đều tính lại từ code (`python scripts/build_m1_issues.py`), không ghi cứng. Các kiểm tra ở mục 01–05.3 chạy tổng quát theo kiểu cột; chỉ mục 05.4 là quy tắc riêng của Olist.
-- **Chưa làm, có chủ ý:**
-  - Không chuyển vị trí các ô của notebook theo đúng bảng đề xuất của Diệp (ví dụ chuyển 05.1 lên 1.2). Đổi chỗ ô dễ làm hỏng biến dùng chung mà không thêm nội dung; tên mục đã ghi số bước và bảng trên đã đối chiếu từng bước.
-  - "Nhận xét" in từ code thay vì ô markdown viết tay, để vẫn đúng khi đổi dữ liệu.
-- **Sổ vấn đề chỉ giữ 25 vấn đề:** mọi vấn đề P0/P1 và các vấn đề nhóm đã xác nhận (notebook 02, review PR, họp nhóm), mỗi vấn đề ghi rõ *xác nhận bởi* ai. 48 phát hiện còn lại là ghi nhận P2 đã có cách xử lý mặc định, chỉ nằm trong `issues.csv`. Danh sách xác nhận nằm ở biến `CONFIRMED` trong `scripts/build_m1_issues.py`; nhóm chốt thêm thì thêm một dòng.
-- **Mọi vấn đề trong sổ đều đã được xác nhận.** 8 vấn đề P1 trước đó chỉ là nhận định của notebook 01 đã được duyệt ngày 22/12 (Quốc), sau khi truy vấn lại Bronze. Một vấn đề đổi nhận định: một đơn có nhiều đánh giá là **đặc thù tự nhiên** (khách đánh giá lại là có thật; 458/547 đơn là do tách giỏ), không phải lỗi. "Tháng thưa" và "tháng cuối chưa giao" gộp thành một vấn đề.
-- **Chuyển sang M2/M3:** các điểm còn mở của M1 (`avg_review_score` tính trên đơn nào, tỷ lệ phí ship/giá, cách xử lý từng cờ) đã chốt ở họp 23/12, xem mục 2.7 và [`docs/m2/plan_m2.md`](../m2/plan_m2.md). 41 phát hiện "cần xác nhận" (đều P2, đã có cách xử lý mặc định) sẽ thành ngưỡng của DQ suite ở M3.
-- **Trạng thái:** PR #6 đã merge. PR `m1_update_eda` khép lại M1: nạp kết quả profiling vào DB bằng pipeline, ghi quyết định họp 23/12 vào sổ vấn đề và báo cáo.
+---
 
-## 1. Data dictionary
+## Phụ lục A. Từ điển dữ liệu
 
 Khoá được in **đậm**. Kiểu là kiểu notebook 01 suy luận từ chuỗi thô; mã và ZIP luôn giữ dạng chuỗi (ZIP có số 0 đứng đầu). Tiền tính bằng BRL. `% null` gồm cả ô thiếu ẩn (`NA`, `-`, rỗng).
 
@@ -41,7 +248,7 @@ Khoá được in **đậm**. Kiểu là kiểu notebook 01 suy luận từ chu�
 | customer_id | string | Mã khách **riêng của đơn này**, nối sang `customers` | 0 | Quan hệ 1:1 với đơn; không dùng để đếm khách |
 | order_status | string | delivered, shipped, canceled, unavailable, invoiced, processing, created, approved | 0 | 97% là delivered |
 | order_purchase_timestamp | timestamp | Lúc đặt hàng | 0 | 2016-09-04 → 2018-10-17; dùng được 01/2017–08/2018 |
-| order_approved_at | timestamp | Lúc thanh toán được duyệt | 0,16 | Có lúc ghi trễ sau khi đã giao vận chuyển (xem mục 2) |
+| order_approved_at | timestamp | Lúc thanh toán được duyệt | 0,16 | Có lúc ghi trễ sau khi đã giao vận chuyển (xem mục 3.4) |
 | order_delivered_carrier_date | timestamp | Lúc giao cho đơn vị vận chuyển | 1,79 | Thiếu ở đơn chưa giao |
 | order_delivered_customer_date | timestamp | Lúc khách nhận hàng | 2,98 | Thiếu ở đơn chưa giao, huỷ |
 | order_estimated_delivery_date | timestamp | Ngày giao dự kiến báo cho khách | 0 | Giờ luôn 00:00: so trễ theo **ngày** (`datediff`) |
@@ -120,7 +327,7 @@ Không có khoá: một ZIP có nhiều dòng (trung vị 29). Phải gộp về
 | **product_category_name** | string | Tên tiếng Bồ Đào Nha |
 | product_category_name_english | string | Tên tiếng Anh (4 tên sai chính tả: `costruction_tools_garden`, `costruction_tools_tools`, `home_confort`, `fashio_female_clothing`; Silver sửa) |
 
-### Chỉ số tự tính dùng trong phân tích
+### Chỉ số dẫn xuất
 
 | Tên | Định nghĩa |
 |---|---|
@@ -129,123 +336,23 @@ Không có khoá: một ZIP có nhiều dòng (trung vị 29). Phải gộp về
 | delay_days | Ngày nhận trừ ngày dự kiến (theo ngày); dương là trễ |
 | is_late | 1 nếu `delay_days` > 0 |
 
-## 2. Danh sách vấn đề
+## Phụ lục B. Đối chiếu yêu cầu M1
 
-Sổ vấn đề: [`m1_issues.md`](m1_issues.md), gồm **25 vấn đề** (P0/P1 và các vấn đề nhóm đã xác nhận). Mỗi vấn đề có mã, bảng.cột, mô tả, số dòng, mức, ảnh hưởng, kết luận kiểm chứng, nơi xác nhận và đề xuất xử lý. Toàn bộ 91 phát hiện của notebook 01 nằm trong output [`issues.csv`](../eda/results/issues.csv); bảng dưới đây đếm trên toàn bộ. Nguyên tắc: **gắn cờ, không xoá**.
+| Yêu cầu | Đáp ứng ở |
+|---|---|
+| 1.1 Tổng quan dữ liệu, ý nghĩa cột | Notebook 01 mục 01; mục 1.1 và Phụ lục A |
+| 1.2 Grain, khoá, bẫy nối bảng | Notebook 01 mục 02, 05.1; mục 2.1 |
+| 1.3 Thiếu dữ liệu và mức quan trọng | Notebook 01 mục 03, 05.3; mục 3.1 |
+| 1.4 Phân phối, ngoại lai | Notebook 01 mục 04; mục 3.2, 7 |
+| 1.5 Bất thường (thứ tự ngày, quy tắc nghiệp vụ, độ phủ, drift) | Notebook 01 mục 05, notebook 02; mục 3.4, 3.5, 4 |
+| 1.6 Danh sách vấn đề: mô tả, mức độ, ảnh hưởng | `m1_issues.md`, `issues.csv`; mục 5 |
+| Câu hỏi tự kiểm tra | Notebook 01 mục 08; Phụ lục C |
+| Bảng profiling trong DB, sinh từ pipeline | `python -m src.pipeline.profiling`, schema `dq`; mục 1.4 |
 
-**Cách xếp mức** (nhóm đã chốt). P0: lỗi thật có độ nặng cao hoặc ảnh hưởng ≥ 1% dòng. P1: độ nặng trung bình hoặc lỗi thật. P2: ghi nhận. **Đặc thù tự nhiên tối đa P1.**
+## Phụ lục C. Câu hỏi tự kiểm tra
 
-| Nhận định cuối | P0 | P1 | P2 |
-|---|---|---|---|
-| Lỗi thật | 2 | 16 | 0 |
-| Đặc thù tự nhiên | 0 | 18 | 14 |
-| Cần xác nhận (ngoại lai, giá trị hiếm, null nhẹ; đã có cách xử lý) | 0 | 0 | 41 |
-
-### 2.1 Lỗi thật cần xử lý ở Silver
-
-| Vấn đề | Mức | Ảnh hưởng | Xử lý |
-|---|---|---|---|
-| Nối thẳng `order_items` với `order_payments` làm tiền hàng tăng 4,6% | **P0** | GMV, doanh thu, giá trị đơn bị nhân lên | Gộp bảng con về mức đơn trước khi nối |
-| `geolocation`: 261.831 dòng trùng hoàn toàn (26%) | **P0** | Nối theo ZIP nhân dòng | Bỏ dòng trùng, gộp một dòng mỗi ZIP (toạ độ trung vị) |
-| Thứ tự quy trình sai: 166 đơn giao vận chuyển trước lúc mua, 61 đơn khách nhận trước lúc duyệt, 23 đơn khách nhận trước khi giao vận chuyển | P1 | Thời gian giao, thời gian xử lý | Gắn cờ `has_timestamp_anomaly` |
-| 30 đơn trạng thái mâu thuẫn ngày (14 delivered thiếu ngày duyệt, 8 thiếu ngày nhận, 2 thiếu ngày giao vận chuyển, 6 canceled có ngày nhận) | P1 | Tỷ lệ giao, huỷ | Gắn cờ |
-| 64 đánh giá tạo trước ngày mua (so theo ngày) | P1 | Điểm đánh giá | 40 dòng là đơn tách giỏ mượn đánh giá; 24 dòng chưa rõ: gắn cờ |
-| Lỗi chính tả trong tên: 2 cột `*_lenght`, 4 danh mục tiếng Anh | P1 | NL→SQL ở M4, tra cứu danh mục | Đổi sang tên đúng ở Silver |
-| 4 dòng `shipping_limit_date` năm 2020 | P1 | Hạn giao | Đặt null, gắn cờ |
-| 42 toạ độ ngoài hộp bao Brazil | P1 | Bản đồ | 11 điểm là đảo Fernando de Noronha (giữ); 31 điểm geocode sai (null) |
-| 13 sản phẩm thuộc 2 danh mục thiếu bản dịch; 4 sản phẩm nặng 0 g | P1 | Phân tích danh mục, phí ship | Bù bản dịch, dùng LEFT JOIN; cân nặng 0 thành null |
-| Tên thành phố viết nhiều cách (geolocation, customers, sellers) | P1 | Gom theo thành phố | Chuẩn hoá: số ZIP nhiều tên giảm 8.554 → 550 |
-
-### 2.2 Đặc thù tự nhiên: gắn cờ, không xoá
-
-- **Ngày duyệt ghi trễ (1.359 đơn giao vận chuyển trước lúc duyệt):** 66% lệch dưới 24 giờ, 88% vẫn giao sau lúc mua. Tính thời gian xử lý từ lúc mua, không từ `order_approved_at`. Họp 23/12 tách thành 2 cờ (mục 2.7).
-- **Giao trễ so với ngày hẹn:** ngày hẹn không phải một bước của quy trình. Tỷ lệ trễ (theo ngày): 6,8% đơn đã giao; tháng 1–8: **3,50% năm 2017, 7,73% năm 2018**. Tháng trễ cao bất thường: 11/2017, 02/2018, 03/2018.
-- **Đánh giá trước ngày nhận hàng:** 5.126 đánh giá (5,2% đơn delivered, so theo ngày) do khảo sát gửi theo ngày hẹn. Gắn cờ `is_reviewed_before_delivery`.
-- **Đánh giá của đơn chưa giao/huỷ:** 2.863 đánh giá. M2 chốt `avg_review_score` tính trên đơn nào.
-- **Một đơn nhiều đánh giá** (547 đơn; 202 đơn các đánh giá khác điểm): 458 đơn là do tách giỏ dùng chung đánh giá, phần còn lại là khách đánh giá lại (trung vị cách 5 ngày). Khoá `(review_id, order_id)`, gắn cờ `has_multiple_reviews`, điểm theo đơn lấy đánh giá mới nhất.
-- **Khách mua nhiều lần và đơn tách giỏ:** 3.345 `customer_id` thừa so với 96.096 khách thật, đến từ 2.997 khách mua từ 2 đơn trở lên; trong đó 847 cặp đơn cách nhau ≤ 10 phút là đơn tách giỏ. Cả 789 `review_id` dùng chung đều cùng một khách. Đếm khách bằng `customer_unique_id`; M2 gộp đơn thật theo ngưỡng ≤ 24 giờ (mục 2.7).
-- **775 đơn không có dòng hàng** (603 unavailable, 164 canceled): loại khỏi doanh thu.
-- **Thanh toán lệch tiền hàng:** 249 đơn lệch > 1 BRL; nhóm trả nhiều hơn 98,7% là trả góp (lãi trả góp). 17 đơn trả ít hơn chưa rõ. 80 đơn không có lượt thanh toán số 1.
-- **Bình luận thiếu nhiều** (tiêu đề 88%, nội dung 59%): ô tiêu đề có từ 05/2018. Không so tỷ lệ có bình luận giữa hai giai đoạn.
-- **Phí ship tăng theo thời gian** (PSI 0,38): phí mỗi kg tăng 17% trong khi hàng nhẹ đi.
-- **Mã ZIP có số 0 đứng đầu** (24% khách, 33% người bán): giữ chuỗi 5 ký tự, không ép sang số.
-- **Chỉ có sản phẩm và người bán đã bán:** mọi sản phẩm và người bán đều có ít nhất 1 đơn. M4 phải từ chối câu hỏi "sản phẩm/người bán nào chưa bán"; ghi vào hạn chế ở M5.
-
-### 2.3 Khung thời gian
-
-- Dùng được **01/2017 – 08/2018**. 2016 rất thưa (11/2016 không có đơn). 09–10/2018 chỉ 20 đơn, không có đơn delivered: dữ liệu bị cắt.
-- Ngày đông đơn nhất là Black Friday 24/11/2017 (1.176 đơn): khuyến mại, không coi là ngoại lai.
-
-### 2.4 Kết quả kiểm chứng (notebook 02)
-
-| Bất thường | Phát hiện trong sổ | Trước | Còn chưa giải thích |
-|---|---|---|---|
-| Giao vận chuyển trước lúc duyệt | EDA-TIM-02-002 | 1.359 | 166 (giao trước cả lúc mua) |
-| Hạn giao năm 2020 | EDA-TIM-03-032 | 4 | 0 |
-| Đánh giá trước ngày mua | EDA-OLI-03-020 | 64 | 24 |
-| Thanh toán lệch tiền hàng | EDA-OLI-01-018 | 249 | 17 |
-| Toạ độ ngoài Brazil | EDA-OLI-05-022 | 42 | 0 |
-| Tên thành phố nhiều cách viết | EDA-DIS-03-005, -027, -028 | 8.554 ZIP | 550 ZIP |
-
-Quy tắc làm sạch tương ứng ở [`cleaning_rules.csv`](../eda/results/cleaning_rules.csv) (có cột `issue_id`), là đầu vào cho Silver.
-
-### 2.5 Hạn chế
-
-- Ngoại lai IQR và drift chỉ là tín hiệu; 41 phát hiện "cần xác nhận" đều ở P2.
-- Phát hiện tên gần trùng không bắt được lỗi gõ (ví dụ `sao pualo`).
-- Tiền đang tính bằng `double`, đã làm tròn xu khi so, chưa chuyển decimal.
-
-### 2.6 Quyết định đã chốt
-
-| Quyết định | Chốt | Ghi chú |
-|---|---|---|
-| Mức ưu tiên của đặc thù tự nhiên | Tối đa **P1** | Vẫn gắn cờ ở Silver; chỉ lỗi thật mới là P0 |
-| Doanh thu (GMV) | Tổng `order_items.price`, **không gồm phí ship** | Phí ship phân tích riêng; `payment_value` chỉ dùng cho phân tích thanh toán |
-| `avg_review_score` (Long #5) | #12 chỉ tính đơn giao hợp lệ; #13 `last_review_score` tính mọi đơn; mỗi đơn lấy đánh giá trả lời muộn nhất đến 31/08/2018 | Họp 23/12, điểm 10 |
-
-
-### 2.7 Cập nhật sau họp 23/12
-
-Cách xử lý ở mục 2.1–2.2 là đề xuất của M1. Họp 23/12 chốt cách xử lý chính thức cho Silver và Gold như sau (chi tiết và người làm: [`docs/m2/plan_m2.md`](../m2/plan_m2.md), mục 1).
-
-| Vấn đề M1 | Quyết định | Cờ hoặc cột |
-|---|---|---|
-| Thứ tự thời gian | 250 đơn sai thứ tự thật: loại khỏi chỉ số thời gian. 1.132 đơn chỉ ghi trễ ngày duyệt (1.359 trừ 227 đơn thuộc nhóm 250): vẫn tính. 30 đơn trạng thái lệch ngày (có 14 đơn delivered thiếu ngày duyệt): cờ riêng | `has_timestamp_anomaly`, `is_approval_logged_late`, `has_status_date_conflict` |
-| Tên thành phố nhiều cách viết | Giữ tên gốc từng dòng, thêm cột chuẩn hoá để gom nhóm | `city`, `city_norm` |
-| 64 đánh giá trước ngày mua | Giữ ở Silver, gắn cờ; không dùng khi tính điểm đánh giá | `has_review_before_purchase` |
-| 610 sản phẩm thiếu danh mục (1,3% doanh thu) | Không xoá; null ở Silver, hiển thị `'unknown'` ở Gold | `is_category_missing` |
-| Tiền trả lệch tiền hàng (> 1 BRL) | 232 đơn trả dư do trả góp: bình thường. 17 đơn trả thiếu chưa rõ lý do: gắn cờ | `is_installment_interest_overpay`, `has_payment_mismatch` |
-| Ngày mốc và leak | Đơn chỉ tính là đã giao khi ngày giao ≤ `as_of_date` (59 đơn mua trước mốc nhưng giao sau mốc) | `as_of_date = 2018-08-31` |
-
-Nguyên tắc chung (4 mức): chỉ xoá dòng trùng y hệt; giá trị sai không cứu được thì để null và gắn cờ; bất thường có thể là thật thì giữ và gắn cờ; loại khỏi phép tính ở Gold hoặc trong truy vấn.
-
-## 3. Trả lời câu hỏi tự kiểm tra
-
-Notebook 01 mục 08 in lại các câu trả lời này từ dữ liệu.
-
-- **Một dòng `orders` là gì? `order_items`?** Một đơn hàng; một món trong đơn (mua 2 cái cùng sản phẩm là 2 dòng).
-- **Cột nào null cao nhất, có quan trọng không?** `review_comment_title` (88%). Không quan trọng cho doanh thu, nhưng phải biết nó thiếu do form trước 05/2018, nếu không sẽ kết luận sai về hành vi bình luận.
+- **Một dòng `orders` là gì? `order_items` là gì?** Một đơn hàng; một món trong đơn (mua 2 cái cùng sản phẩm là 2 dòng).
+- **Cột nào thiếu nhiều nhất, có quan trọng không?** `review_comment_title` (88%). Không ảnh hưởng doanh thu, nhưng phải biết nó thiếu do form trước 05/2018 chưa có ô này; nếu không sẽ kết luận sai về hành vi bình luận.
 - **Có khách trong `orders` mà không có trong `customers` không?** Không (0 dòng mồ côi).
 
-## 4. Ghi nhận nhận xét review PR #6
-
-| Người góp ý | Nhận xét | Đã xử lý |
-|---|---|---|
-| Long | Hỗ trợ `_corrupt_record`; báo nhầm "không có khoá" ở `order_items`; bảng 2017/2018 nhân dòng | Long sửa trong `32e21b1` |
-| Long | Ghi `by_priority_final` vào `manifest.json`; bỏ đường dẫn cá nhân trong `setup_wsl.sh` | Long sửa trong `29736b6` |
-| Ngọc, Diệp | P0 lẫn đặc thù tự nhiên | Đặc thù tự nhiên tối đa P1 (đã chốt) |
-| Ngọc, Diệp | Sổ chưa cập nhật theo notebook 02 | Notebook 02 ghi `verdict_final`, `priority_final`, `n2_conclusion`; `cleaning_rules.csv` có `issue_id` |
-| Ngọc, Diệp | 473 + 12 đơn hẹn giao trước ngày giao vận chuyển/lúc duyệt bị xếp là lỗi | Thứ tự ngày chỉ kiểm theo quy trình khai báo (`TIME_FLOW`) |
-| Diệp | Giao trễ tính hai cách; tiền chưa làm tròn | `datediff(delivered, estimated) > 0` ở mọi chỗ; làm tròn xu: 380 → 303 |
-| Ngọc, Diệp | Đánh giá trước lúc mua phải so theo ngày | 74 → 64 |
-| Ngọc | Cột `action` trống; thiếu báo cáo văn bản; GMV | Mọi phát hiện có cách xử lý; báo cáo này; GMV chỉ `price` |
-| Diệp | Thêm `m1_issues.md` theo khung, có cột ảnh hưởng | Cột `impact` trong `issues.csv`; `m1_issues.md` sinh bằng `scripts/build_m1_issues.py`: chỉ ghi vấn đề P0/P1 và vấn đề đã xác nhận (25), phần còn lại ở `issues.csv` |
-| Diệp | Sắp notebook 01 theo bước 1.1–1.6, mỗi mục có "Nhận xét", thêm mục 8 | Đổi tên mục theo bước; "Nhận xét" in từ code; thêm mục 08. Không đổi chỗ ô (xem mục 0) |
-| Long #1 | 80 đơn không có `payment_sequential = 1` | EDA-OLI-07: lấy lượt đầu bằng `ROW_NUMBER()` |
-| Long #2 | Không có sản phẩm/người bán chưa bán | EDA-REL-02 `catalog_only_sold`: căn cứ cho M4 từ chối, hạn chế M5 |
-| Long #3 | Lỗi chính tả tên cột, danh mục | EDA-OLI-08 (lỗi thật, P1): đổi tên ở Silver. Không có `home_confort_2` trong dữ liệu |
-| Long #4 | Đánh giá trước khi nhận hàng | EDA-OLI-03 so theo ngày: 5.126 (8.319 nếu so timestamp); cờ `is_reviewed_before_delivery` |
-| Long #6 | ZIP mất số 0 đầu | EDA-TYP-01 `leading_zero_code` (tổng quát, mọi cột mã): giữ chuỗi 5 ký tự |
-| Long #5 | `avg_review_score` tính trên đơn nào | Ghi nhận 2.863 đánh giá của đơn chưa giao (EDA-OLI-03); **chốt ở M2** |
-| Long #7 | Tỷ lệ phí ship/giá, tương quan với cân nặng | **Chuyển M2** (đặc trưng), M3 (ngưỡng ngoại lai) |
-| Quốc (họp 22/12) | Xác nhận 8 vấn đề P1 còn "chưa" | Xác nhận cả 8; "một đơn nhiều đánh giá" đổi từ lỗi thật sang đặc thù tự nhiên (P1); gộp "tháng thưa" với "tháng cuối chưa giao" |
+Lịch sử góp ý review và cách xử lý: [`review_log.md`](review_log.md).
