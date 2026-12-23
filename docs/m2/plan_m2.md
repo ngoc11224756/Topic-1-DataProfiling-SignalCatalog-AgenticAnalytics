@@ -208,6 +208,39 @@ Mỗi người có một issue trên GitHub ghi mô tả và output; đóng issu
 | Người | 23/12 | 24/12 | 25/12 | Output |
 |---|---|---|---|---|
 | Long | Silver: nhóm giữ nguyên (điểm 7) và điểm 1–5 theo quyết định | Silver chạy được, đủ cờ; gửi danh sách cột Silver cho DS | Gold: purchase_group_id, đánh giá mới nhất mỗi đơn, lượt thanh toán đầu; bảng gold.customer_signals | Pipeline Silver + Gold, bảng gold.customer_signals trong Postgres |
-| Ngọc | Chốt ngưỡng R/M và tên 7 phân khúc #7; Feature Card #1–4, #6 | SQL #1–4, #6, #7 (đợt 1) | #5 (đợt 2); chuyển SQL sang Silver, đối chiếu số | Feature Card + SQL #1–7 |
+| Ngọc | Đẩy sql/signals/_base.sql (đơn giao hợp lệ + đơn thật) trước tối 23/12; chốt ngưỡng R/M và tên 7 phân khúc #7; Feature Card #1–4, #6 | SQL #1–4, #6, #7 (đợt 1) | #5 (đợt 2); chuyển SQL sang Silver, đối chiếu số | Feature Card + SQL #1–7 |
 | Diệp | Feature Card #12, #14, #16 | SQL #12, #14, #16 (đợt 1) | #11, #13, #15 (đợt 2); chuyển sang Silver, đối chiếu số | Feature Card + SQL #11–16 |
-| Quốc | Mẫu Feature Card và docs/m2/signal_catalog.md; Feature Card #8, #9, #17 | SQL #8, #9, #17; rà leak và cold-start 12 signal đợt 1 | #10, #18–20 (đợt 2); ghép catalog, mở PR M2 | Feature Card + SQL #8–10, #17–20; catalog ghép; PR M2 |
+| Quốc | Mẫu Feature Card và docs/m2/signal_catalog.md, gửi trước tối 23/12; Feature Card #8, #9, #17 | SQL #8, #9, #17; rà leak và cold-start 12 signal đợt 1 | #10, #18–20 (đợt 2); ghép catalog, mở PR M2 | Feature Card + SQL #8–10, #17–20; catalog ghép; PR M2 |
+
+## 12. Phụ thuộc giữa các việc và mốc giờ
+
+### Phần dùng chung (xong trong 23/12)
+
+| Việc | Ai | Ai đang chờ |
+|---|---|---|
+| Mẫu Feature Card + khung `docs/m2/signal_catalog.md` | Quốc | Ngọc, Diệp (viết Feature Card cùng một mẫu, khỏi sửa khi ghép) |
+| `sql/signals/_base.sql`: đơn giao hợp lệ (mua và giao ≤ 2018-08-31) + `purchase_group_id` (gộp đơn ≤ 24 giờ) + `customer_unique_id` | Ngọc | Gần như mọi signal: #1–10, #14, #15, #17–20 |
+
+Mọi SQL signal đọc từ `_base.sql`, không tự lọc ngày mốc hay tự gộp đơn, để các signal khớp số với nhau.
+
+### Signal phụ thuộc chéo
+
+- #9 `avg_order_value` (Quốc) = #8 / #2: cần #2 của Ngọc.
+- #7 `rfm_segment` (Ngọc) cần #1, #2 và #8 của Quốc.
+- #3, #5, #6 dùng #1, #2 (cùng Ngọc). #12, #13 (Diệp) chỉ cần bước đánh giá mới nhất mỗi đơn do Diệp tự viết.
+
+### Long và DS
+
+- Long dựng Silver không chờ ai (quyết định đã chốt); DS viết SQL trên Bronze trong 24/12 nên không chờ Long.
+- Đường găng: SQL đợt 1 của DS → Long chuyển thành Gold → đối chiếu số → PR. SQL đợt 1 trễ sang tối 24/12 thì Gold không kịp 25/12.
+
+### Mốc giờ
+
+| Mốc | Việc |
+|---|---|
+| Tối 23/12 | Quốc gửi mẫu Feature Card; Ngọc đẩy `_base.sql` |
+| 12h 24/12 | DS xong SQL đợt 1; Quốc xong #8 sớm để Ngọc làm #7 |
+| Chiều 24/12 | Quốc rà leak, cold-start, báo lỗi cho từng người |
+| Tối 24/12 | Long: Silver chạy được, gửi danh sách cột |
+| Sáng 25/12 | Long dựng Gold; DS chuyển SQL sang Silver |
+| Chiều 25/12 | Đối chiếu số, ghép catalog, mở PR, merge |
