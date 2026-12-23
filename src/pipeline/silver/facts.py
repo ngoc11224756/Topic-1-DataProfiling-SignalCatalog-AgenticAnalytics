@@ -461,6 +461,9 @@ def build_order_reviews(
     )
 
     # Only non-borrowed, non-pre-purchase reviews are eligible to be the canonical order review.
+    # NOTE: `is_latest_order_review` is unbounded (dataset-wide, ignoring `as_of_date`).
+    # Gold must recompute latest review AFTER filtering `review_answer_ts <= as_of_date`
+    # to guarantee zero future leakage when `as_of_date` moves.
     w_latest = Window.partitionBy("order_id").orderBy(
         F.col("is_borrowed_shared_review").asc(),
         F.col("has_review_before_purchase").asc(),
@@ -488,8 +491,8 @@ def build_order_reviews(
         .withColumn(
             "is_post_title_form_launch",
             F.coalesce(
-                F.col("review_creation_dt").isNotNull()
-                & (F.col("review_creation_dt") >= F.lit(cfg.title_form_launch_date).cast("date")),
+                F.col("review_answer_ts").isNotNull()
+                & (F.to_date("review_answer_ts") >= F.lit(cfg.title_form_launch_date).cast("date")),
                 F.lit(False),
             ),
         )
@@ -718,7 +721,8 @@ def build_orders(
             F.coalesce(
                 (F.col("item_count") > 0)
                 & (F.col("payment_count") > 0)
-                & ((F.col("payment_total") - F.col("order_gross_value")) > tolerance_dec),
+                & ((F.col("payment_total") - F.col("order_gross_value")) > tolerance_dec)
+                & (F.coalesce(F.col("max_installments"), F.lit(0)) > 1),
                 F.lit(False),
             ),
         )
@@ -727,7 +731,13 @@ def build_orders(
             F.coalesce(
                 (F.col("item_count") > 0)
                 & (F.col("payment_count") > 0)
-                & ((F.col("order_gross_value") - F.col("payment_total")) > tolerance_dec),
+                & (
+                    ((F.col("order_gross_value") - F.col("payment_total")) > tolerance_dec)
+                    | (
+                        ((F.col("payment_total") - F.col("order_gross_value")) > tolerance_dec)
+                        & (F.coalesce(F.col("max_installments"), F.lit(0)) <= 1)
+                    )
+                ),
                 F.lit(False),
             ),
         )

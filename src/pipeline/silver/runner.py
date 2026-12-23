@@ -110,10 +110,19 @@ def run_silver(
         dq_run_started = True
 
     try:
-        # 1. dim_geolocation (built first so customers & sellers can broadcast-check zip matches).
+        # 1. dim_geolocation (built first so customers & sellers can broadcast-check zip & state).
+        from pyspark.sql import functions as F
+
         table_stats["dim_geolocation"] = build_dim_geolocation(spark, ctx)
-        geo_zip_lookup = load_id_lookup(
-            spark, ctx.silver_uri("dim_geolocation"), "zip_code_prefix", "_geo_zip"
+        geo_zip_lookup = (
+            spark.read.parquet(ctx.silver_uri("dim_geolocation"))
+            .select(
+                F.col("zip_code_prefix").alias("_geo_zip"),
+                F.col("state").alias("_geo_state"),
+            )
+            .filter(F.col("_geo_zip").isNotNull())
+            .dropDuplicates(["_geo_zip"])
+            .cache()
         )
 
         # 2. customers

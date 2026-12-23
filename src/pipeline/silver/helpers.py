@@ -14,6 +14,7 @@ from src.pipeline.silver.config import (
     DIACRITIC_FROM,
     DIACRITIC_TO,
     HIDDEN_MISSING_TOKENS,
+    VALID_BRAZIL_STATES,
     SilverRunContext,
     SilverRunReport,
     SilverTableStats,
@@ -98,11 +99,18 @@ def normalize_city(col_name: str, strip_state_suffix: bool = True) -> tuple[Colu
 
     raw_trimmed = clean_nullable_string(col_name)
     c = F.lower(raw_trimmed)
+    is_contact_garbage = F.coalesce(
+        c.rlike(r"@|https?://|\.com(\.|$)"),
+        F.lit(False),
+    )
     c = F.regexp_replace(c, "&oacute;", "o")
     c = F.regexp_replace(c, "%26apos%3b", " ")
     c = F.regexp_replace(c, "&apos;", " ")
+    uf_lower = [uf.lower() for uf in VALID_BRAZIL_STATES]
     if strip_state_suffix:
         c = F.regexp_replace(c, r"\s*[/\\,].*$", "")
+        uf_union = "|".join(uf_lower)
+        c = F.regexp_replace(c, rf"\s*-\s*({uf_union})$", "")
     c = F.translate(c, DIACRITIC_FROM, DIACRITIC_TO)
     c = F.regexp_replace(c, r"['`´\-\.\*\(\)]", " ")
     c = F.regexp_replace(c, r"[^a-z0-9 ]", "")
@@ -110,9 +118,11 @@ def normalize_city(col_name: str, strip_state_suffix: bool = True) -> tuple[Colu
     valid_cond = (
         c_words.isNotNull()
         & (c_words != "")
+        & ~is_contact_garbage
         & ~c_words.rlike(r"^[0-9]+$")
         & (c_words != "cidade")
         & ~c_words.isin(*HIDDEN_MISSING_TOKENS)
+        & ~c_words.isin(*uf_lower)
     )
     city_norm = F.when(valid_cond, F.regexp_replace(c_words, " ", ""))
     has_invalid_city = F.coalesce(raw_trimmed.isNotNull() & city_norm.isNull(), F.lit(False))

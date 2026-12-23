@@ -19,6 +19,8 @@ from src.pipeline.silver import (
     DIACRITIC_TO,
     EXTRA_CATEGORY_TRANSLATIONS,
     SILVER_TABLES,
+    TITLE_FORM_LAUNCH_DATE,
+    VALID_BRAZIL_STATES,
     SilverConfig,
     SilverRunContext,
     SilverRunReport,
@@ -85,12 +87,19 @@ def test_silver_config_validation() -> None:
     cfg = SilverConfig()
     assert cfg.on_corrupt == "quarantine"
     assert cfg.max_records_per_file == 250_000
+    assert cfg.max_zip_coord_spread_km == 50.0
+    assert TITLE_FORM_LAUNCH_DATE == "2018-04-26"
+    assert len(VALID_BRAZIL_STATES) == 27
+    assert "SP" in VALID_BRAZIL_STATES
 
     with pytest.raises(ValueError, match="Unsupported on_corrupt"):
         SilverConfig(on_corrupt="ignore")
 
     with pytest.raises(ValueError, match="max_records_per_file"):
         SilverConfig(max_records_per_file=0)
+
+    with pytest.raises(ValueError, match="max_zip_coord_spread_km"):
+        SilverConfig(max_zip_coord_spread_km=0)
 
 
 def test_resolve_layer_uri_and_run_context(make_settings: Callable[..., Settings]) -> None:

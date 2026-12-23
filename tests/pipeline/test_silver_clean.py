@@ -75,6 +75,8 @@ def _write_synthetic_bronze(
             ("77777", "45.0000", "-101.4000", "* cidade", "XX"),
             ("87365", "-24.2800", "-53.0700", "4º centenário", "PR"),
             ("87365", "-24.2801", "-53.0701", "4o. centenario / PR", "PR"),
+            ("30110", "-19.9200", "-43.9400", "belo horizonte", "MG"),
+            ("30110", "-23.5505", "-46.6333", "belo horizonte", "SP"),
         ],
         include_corrupt_col=include_corrupt_col,
     )
@@ -119,6 +121,9 @@ def _write_synthetic_bronze(
         [
             ("s1", "1003", "04482255", "sp"),
             ("s2", "99999", "rio de janeiro / rio de janeiro", "RJ"),
+            ("s3", "01003", "vendas@creditparts.com.br", "RJ"),
+            ("s4", "01003", "sao paulo - sp", "SP"),
+            ("s5", "01003", "sp / sp", "SP"),
         ],
         include_corrupt_col=include_corrupt_col,
     )
@@ -418,8 +423,10 @@ def _write_synthetic_bronze(
                 "2018-06-05 00:00:00",
                 "2018-06-06 10:00:00",
             ),
-            # Pre-2018-05-01 & on canceled order o7? Use o4 (2018-04-02) and o7 (canceled).
+            # Pre-2018-04-26 & on canceled order o7? Use o4 (2018-04-02) and o7 (canceled).
             ("r4", "o4", "2", None, "Late", "2018-04-02 00:00:00", "2018-04-03 10:00:00"),
+            # Created before 2018-04-26 but answered on 2018-04-27 -> post-launch by answer_ts.
+            ("r5", "o5", "4", "nice", "good", "2018-04-15 00:00:00", "2018-04-27 10:00:00"),
             ("r7", "o7", "1", "bad", "Canceled", "2018-05-12 00:00:00", "2018-05-13 10:00:00"),
         ],
         include_corrupt_col=include_corrupt_col,
@@ -459,39 +466,65 @@ def test_run_silver_end_to_end_and_edge_cases(
         r["zip_code_prefix"]: r
         for r in spark.read.parquet(str(silver_dir / "dim_geolocation")).collect()
     }
-    assert set(geo.keys()) == {"01003", "53990", "88010", "77777", "87365"}
+    assert set(geo.keys()) == {"01003", "53990", "88010", "77777", "87365", "30110"}
     assert geo["01003"]["city"] == "sao paulo"
     assert geo["01003"]["city_norm"] == "saopaulo"
     assert geo["01003"]["outside_brazil_coord_count"] == 1
     assert geo["01003"]["has_cast_error"] is True
+    assert geo["01003"]["has_wide_coord_spread"] is False
+    assert geo["01003"]["has_multi_state_zip"] is False
     assert geo["53990"]["has_valid_coords"] is True  # Fernando de Noronha kept
     assert geo["88010"]["city"] == "florian&oacute;polis"
     assert geo["88010"]["city_norm"] == "florianopolis"
     assert geo["77777"]["has_valid_coords"] is False  # zip kept, bad coords nulled
+    assert geo["77777"]["has_wide_coord_spread"] is False
     assert geo["77777"]["city"] is None
     assert geo["77777"]["city_norm"] is None
     assert geo["87365"]["city_norm"] == "4ocentenario"
+    assert geo["30110"]["coord_spread_km"] > 50.0
+    assert geo["30110"]["has_wide_coord_spread"] is True
+    assert geo["30110"]["has_multi_state_zip"] is True
+    assert "wide_coord_spread" in geo["30110"]["data_caveat"]
+    assert "multi_state_zip" in geo["30110"]["data_caveat"]
 
     # customers checks
-    cust = {
-        r["customer_id"]: r for r in spark.read.parquet(str(silver_dir / "customers")).collect()
-    }
+    cust_df = spark.read.parquet(str(silver_dir / "customers"))
+    assert "_geo_zip" not in cust_df.columns
+    assert "_geo_state" not in cust_df.columns
+    cust = {r["customer_id"]: r for r in cust_df.collect()}
     assert len(cust) == 8  # c1 deduped
     assert cust["c1"]["customer_zip_code_prefix"] == "01003"
     assert cust["c1"]["customer_city"] == "são paulo"
     assert cust["c1"]["customer_city_norm"] == "saopaulo"
     assert cust["c1"]["has_geolocation_match"] is True
+    assert cust["c1"]["has_state_zip_mismatch"] is False
     assert cust["c3"]["has_geolocation_match"] is False
+    assert cust["c3"]["has_state_zip_mismatch"] is False
 
     # sellers checks
-    sellers = {r["seller_id"]: r for r in spark.read.parquet(str(silver_dir / "sellers")).collect()}
+    sellers_df = spark.read.parquet(str(silver_dir / "sellers"))
+    assert "_geo_zip" not in sellers_df.columns
+    assert "_geo_state" not in sellers_df.columns
+    sellers = {r["seller_id"]: r for r in sellers_df.collect()}
     assert sellers["s1"]["seller_zip_code_prefix"] == "01003"
     assert sellers["s1"]["seller_city"] == "04482255"
     assert sellers["s1"]["seller_city_norm"] is None
     assert sellers["s1"]["has_invalid_city"] is True
+    assert sellers["s1"]["has_state_zip_mismatch"] is False
     assert sellers["s2"]["seller_city"] == "rio de janeiro / rio de janeiro"
     assert sellers["s2"]["seller_city_norm"] == "riodejaneiro"
     assert sellers["s2"]["has_geolocation_match"] is False
+    assert sellers["s2"]["has_state_zip_mismatch"] is False
+    assert sellers["s3"]["seller_city_norm"] is None
+    assert sellers["s3"]["has_invalid_city"] is True
+    assert sellers["s3"]["has_state_zip_mismatch"] is True
+    assert "state_zip_mismatch" in sellers["s3"]["data_caveat"]
+    assert sellers["s4"]["seller_city_norm"] == "saopaulo"
+    assert sellers["s4"]["has_invalid_city"] is False
+    assert sellers["s4"]["has_state_zip_mismatch"] is False
+    assert sellers["s5"]["seller_city_norm"] is None
+    assert sellers["s5"]["has_invalid_city"] is True
+    assert sellers["s5"]["has_state_zip_mismatch"] is False
 
     # products checks
     prods = {r["product_id"]: r for r in spark.read.parquet(str(silver_dir / "products")).collect()}
@@ -552,6 +585,7 @@ def test_run_silver_end_to_end_and_edge_cases(
     assert revs[("r_shared", "o3")]["is_latest_order_review"] is False
     assert revs[("r_shared", "o3")]["review_comment_title"] is None
     assert revs[("r4", "o4")]["is_post_title_form_launch"] is False
+    assert revs[("r5", "o5")]["is_post_title_form_launch"] is True
     assert revs[("r2", "o1")]["is_post_title_form_launch"] is True
     assert revs[("r7", "o7")]["is_delivered_order_review"] is False
 
@@ -581,6 +615,8 @@ def test_run_silver_end_to_end_and_edge_cases(
     assert orders["o4"]["is_approval_logged_late"] is True
     assert orders["o4"]["has_timestamp_anomaly"] is False
     assert orders["o4"]["has_status_date_conflict"] is False
+    assert orders["o4"]["is_installment_interest_overpay"] is False
+    assert orders["o4"]["has_payment_mismatch"] is True
     assert orders["o5"]["is_carrier_handoff_after_estimated"] is True
     assert orders["o5"]["has_timestamp_anomaly"] is False
     assert orders["o6"]["has_timestamp_anomaly"] is True

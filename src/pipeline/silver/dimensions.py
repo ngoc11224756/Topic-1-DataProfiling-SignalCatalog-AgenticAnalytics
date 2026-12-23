@@ -120,6 +120,15 @@ def build_dim_geolocation(spark: SparkSession, ctx: SilverRunContext) -> SilverT
     agg_df = typed_df.groupBy("zip_code_prefix").agg(
         F.percentile_approx(F.col("valid_lat"), 0.5).alias("lat"),
         F.percentile_approx(F.col("valid_lng"), 0.5).alias("lng"),
+        F.round(
+            F.lit(111.0)
+            * F.greatest(
+                F.max("valid_lat") - F.min("valid_lat"),
+                F.max("valid_lng") - F.min("valid_lng"),
+            ),
+            2,
+        ).alias("coord_spread_km"),
+        F.coalesce(F.countDistinct("state_norm") > 1, F.lit(False)).alias("has_multi_state_zip"),
         F.count("*").cast("int").alias("raw_coord_count"),
         F.sum(F.col("in_brazil").cast("int")).cast("int").alias("valid_coord_count"),
         F.sum(F.col("outside_brazil").cast("int")).cast("int").alias("outside_brazil_coord_count"),
@@ -136,6 +145,13 @@ def build_dim_geolocation(spark: SparkSession, ctx: SilverRunContext) -> SilverT
         .drop("_mode_zip")
         .withColumn("has_valid_coords", F.col("lat").isNotNull() & F.col("lng").isNotNull())
         .withColumn(
+            "has_wide_coord_spread",
+            F.coalesce(
+                F.col("coord_spread_km") > F.lit(cfg.max_zip_coord_spread_km),
+                F.lit(False),
+            ),
+        )
+        .withColumn(
             "data_caveat",
             concat_caveats(
                 F.when(~F.col("has_valid_coords"), F.lit("no_valid_brazil_coords")),
@@ -143,6 +159,8 @@ def build_dim_geolocation(spark: SparkSession, ctx: SilverRunContext) -> SilverT
                     F.col("has_valid_coords") & (F.col("outside_brazil_coord_count") > 0),
                     F.lit("partial_outside_brazil_coords"),
                 ),
+                F.when(F.col("has_wide_coord_spread"), F.lit("wide_coord_spread")),
+                F.when(F.col("has_multi_state_zip"), F.lit("multi_state_zip")),
                 F.when(F.col("has_invalid_zip"), F.lit("invalid_zip")),
                 F.when(F.col("has_cast_error"), F.lit("cast_error")),
             ),
@@ -154,6 +172,9 @@ def build_dim_geolocation(spark: SparkSession, ctx: SilverRunContext) -> SilverT
             "city",
             "city_norm",
             "state",
+            "coord_spread_km",
+            "has_wide_coord_spread",
+            "has_multi_state_zip",
             "raw_coord_count",
             "valid_coord_count",
             "outside_brazil_coord_count",
@@ -239,12 +260,22 @@ def _build_party_dimension(
         )
         .withColumn("has_geolocation_match", F.col("_geo_zip").isNotNull())
         .withColumn("has_orphan_zip", ~F.col("has_geolocation_match"))
-        .drop("_geo_zip")
+        .withColumn(
+            "has_state_zip_mismatch",
+            F.coalesce(
+                F.col("_geo_state").isNotNull()
+                & F.col(state_col).isNotNull()
+                & (F.col(state_col) != F.col("_geo_state")),
+                F.lit(False),
+            ),
+        )
+        .drop("_geo_zip", "_geo_state")
         .withColumn("has_cast_error", F.lit(False))
         .withColumn(
             "data_caveat",
             concat_caveats(
                 F.when(F.col("has_orphan_zip"), F.lit("orphan_zip_code")),
+                F.when(F.col("has_state_zip_mismatch"), F.lit("state_zip_mismatch")),
                 F.when(F.col("has_invalid_zip"), F.lit("invalid_zip")),
                 F.when(F.col("has_invalid_city"), F.lit("invalid_city")),
             ),

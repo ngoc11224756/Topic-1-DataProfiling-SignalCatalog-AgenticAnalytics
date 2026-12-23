@@ -33,10 +33,41 @@ DEFAULT_STABLE_WINDOW_END = "2018-09-01 00:00:00"
 
 DEFAULT_MAX_SHIPPING_LIMIT_DAYS = 365
 DEFAULT_MAX_RECORDS_PER_FILE = 250_000
-TITLE_FORM_LAUNCH_DATE = "2018-05-01"
+DEFAULT_MAX_ZIP_COORD_SPREAD_KM = 50.0
+TITLE_FORM_LAUNCH_DATE = "2018-04-26"
 PAYMENT_MISMATCH_TOLERANCE_BRL = 1.0
 SANITY_MIN_YEAR = 2010
 SANITY_MAX_YEAR = 2050
+
+VALID_BRAZIL_STATES: tuple[str, ...] = (
+    "AC",
+    "AL",
+    "AP",
+    "AM",
+    "BA",
+    "CE",
+    "DF",
+    "ES",
+    "GO",
+    "MA",
+    "MT",
+    "MS",
+    "MG",
+    "PA",
+    "PB",
+    "PR",
+    "PE",
+    "PI",
+    "RJ",
+    "RN",
+    "RS",
+    "RO",
+    "RR",
+    "SC",
+    "SP",
+    "SE",
+    "TO",
+)
 
 VALID_ORDER_STATUSES: tuple[str, ...] = (
     "created",
@@ -92,6 +123,7 @@ class SilverConfig:
     stable_window_start: str = DEFAULT_STABLE_WINDOW_START
     stable_window_end: str = DEFAULT_STABLE_WINDOW_END
     max_shipping_limit_days: int = DEFAULT_MAX_SHIPPING_LIMIT_DAYS
+    max_zip_coord_spread_km: float = DEFAULT_MAX_ZIP_COORD_SPREAD_KM
     title_form_launch_date: str = TITLE_FORM_LAUNCH_DATE
     payment_mismatch_tolerance_brl: float = PAYMENT_MISMATCH_TOLERANCE_BRL
     brazil_lat_min: float = BRAZIL_LAT_MIN
@@ -115,6 +147,10 @@ class SilverConfig:
             )
         if self.max_records_per_file < 1:
             raise ValueError(f"max_records_per_file must be >= 1, got {self.max_records_per_file}")
+        if self.max_zip_coord_spread_km <= 0:
+            raise ValueError(
+                f"max_zip_coord_spread_km must be > 0, got {self.max_zip_coord_spread_km}"
+            )
 
 
 @dataclass(frozen=True)
