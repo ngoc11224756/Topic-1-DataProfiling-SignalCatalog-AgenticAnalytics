@@ -1,0 +1,10 @@
+table,rows,grain,declared_key,declared_key_duplicates,detected_keys,near_unique
+orders,99441,1 đơn hàng,order_id,0.0,"['order_id', 'customer_id']",[]
+customers,99441,1 mã khách theo đơn (khách thật: customer_unique_id),customer_id,0.0,['customer_id'],[]
+order_items,112650,1 dòng hàng trong đơn,order_id + order_item_id,0.0,['order_id + order_item_id'],[]
+order_payments,103886,1 lượt thanh toán,order_id + payment_sequential,0.0,['order_id + payment_sequential'],[]
+order_reviews,99224,1 đánh giá của 1 đơn,review_id + order_id,0.0,['order_id + review_id'],"['review_id', 'order_id']"
+products,32951,1 sản phẩm,product_id,0.0,['product_id'],[]
+sellers,3095,1 người bán,seller_id,0.0,['seller_id'],[]
+geolocation,1000163,"1 toạ độ của zip, không có khoá",-,,[],[]
+product_category_name_translation,71,1 cặp dịch tên danh mục,product_category_name,0.0,"['product_category_name', 'product_category_name_english']",[]

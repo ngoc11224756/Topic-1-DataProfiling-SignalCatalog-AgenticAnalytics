@@ -1,0 +1,9 @@
+child,parent,inclusion_pct
+order_items.order_id,orders.order_id,100.0
+order_payments.order_id,orders.order_id,100.0
+order_reviews.order_id,orders.order_id,100.0
+customers.customer_id,orders.customer_id,100.0
+orders.customer_id,customers.customer_id,100.0
+order_items.product_id,products.product_id,100.0
+order_items.seller_id,sellers.seller_id,100.0
+products.product_category_name,product_category_name_translation.product_category_name,97.26

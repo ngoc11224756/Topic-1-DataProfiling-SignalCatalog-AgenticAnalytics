@@ -37,10 +37,12 @@ def sync_agent_reader_password(settings: Settings | None = None) -> None:
     with get_connection(cfg) as conn:
         with conn.cursor() as cur:
             cur.execute(
-                sql.SQL("ALTER ROLE {} WITH PASSWORD %s;").format(
-                    sql.Identifier(cfg.postgres_agent_user)
-                ),
-                (cfg.postgres_agent_password,),
+                # ALTER ROLE is a utility statement: it can't take bind params ($1),
+                # so the password is inlined as a safely quoted literal.
+                sql.SQL("ALTER ROLE {} WITH PASSWORD {};").format(
+                    sql.Identifier(cfg.postgres_agent_user),
+                    sql.Literal(cfg.postgres_agent_password),
+                )
             )
         conn.commit()
 
