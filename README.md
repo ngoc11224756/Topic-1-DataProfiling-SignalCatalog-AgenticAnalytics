@@ -93,6 +93,26 @@ python -m src.download_data
 docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --dataset-version kaggle_v1
 ```
 
+### 5. Nạp kết quả profiling M1 vào PostgreSQL (schema `dq`)
+```bash
+# Nạp các bảng kết quả EDA (docs/eda/results/*.csv) thành dq.eda_* để agent và DQ dùng lại
+python -m src.pipeline.profiling
+# Chạy lại 2 notebook EDA (cần Bronze trên MinIO) rồi mới nạp
+python -m src.pipeline.profiling --execute
+# Chỉ xem sẽ nạp những bảng nào, không cần DB
+python -m src.pipeline.profiling --dry-run
+```
+Logic EDA chỉ nằm trong `notebooks/01_m1_eda.ipynb` và `notebooks/02_m1_eda_checks.ipynb`; bước này chạy lại notebook và nạp kết quả, không viết lại logic.
+
+### Trạng thái pipeline
+
+| Bước | Trạng thái |
+|---|---|
+| Bronze (`src/pipeline/bronze_ingest.py`, `run_all.py`) | Chạy được |
+| Profiling M1 (`notebooks/01`, `02` → `src/pipeline/profiling.py` → `dq.eda_*`) | Chạy được |
+| Silver (`src/pipeline/silver_clean.py`) | Bản nháp kiến trúc cũ, chưa dùng; bản mới đang ở nhánh `Long/silver-clean-pipeline` |
+| Gold (`src/pipeline/gold_signals.py`) | Bản nháp, chưa dùng; viết lại ở M2 theo `docs/m2/plan_m2.md` |
+
 > Xem hướng dẫn chi tiết (tối ưu Spark/S3A/JDBC, chế độ streaming, cách đọc dữ liệu Bronze từ MinIO bằng `pandas` hoặc `PySpark` để làm EDA, quản lý migration `yoyo`, và cách chạy kiểm thử `pytest`) tại [docs/PIPELINE_QUICKSTART.md](docs/PIPELINE_QUICKSTART.md).
 
 ---

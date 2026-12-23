@@ -200,6 +200,7 @@ Mỗi điểm đã có đề xuất; cả nhóm gật hoặc sửa, rồi ngư�
 - Bảng gold.customer_signals: tên cột trùng tên signal, mỗi khách một dòng; kiểu dữ liệu ghi trong Feature Card, Long chốt kiểu.
 - Nguồn SQL: ngày 24/12 DS viết trên Bronze; ngày 25/12 chuyển sang đọc Silver và đối chiếu số liệu với bản Bronze.
 - Mọi SQL dùng chung quy tắc chống leak ở điểm 11: chỉ đơn mua và giao ≤ as_of_date, đánh giá trả lời ≤ as_of_date.
+- Feature Card, mục "vấn đề M1 liên quan": ghi mã vấn đề lấy từ bảng `dq.eda_issues` (ví dụ `EDA-TIM-02-002`), không chép lại mô tả. Quy tắc xử lý tra ở `dq.eda_cleaning_rules`. Hai bảng này do `python -m src.pipeline.profiling` nạp (PR `m1_update_eda`).
 
 ### Giao việc
 
@@ -233,6 +234,7 @@ Mọi SQL signal đọc từ `_base.sql`, không tự lọc ngày mốc hay tự
 
 - Long dựng Silver không chờ ai (quyết định đã chốt); DS viết SQL trên Bronze trong 24/12 nên không chờ Long.
 - Đường găng: SQL đợt 1 của DS → Long chuyển thành Gold → đối chiếu số → PR. SQL đợt 1 trễ sang tối 24/12 thì Gold không kịp 25/12.
+- Thứ tự merge: PR `m1_update_eda` (bước profiling, nạp `dq.eda_*`) merge trước PR Silver của Long. Khi merge PR Silver: nếu `README.md` conflict thì giữ cả hai phần, rồi chạy `python -m src.pipeline.profiling` một lần để schema `dq` có đủ bảng `eda_*`.
 
 ### Mốc giờ
 

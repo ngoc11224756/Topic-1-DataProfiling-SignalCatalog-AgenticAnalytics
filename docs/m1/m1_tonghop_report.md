@@ -15,6 +15,7 @@ Tổng hợp kết quả M1 của cả nhóm. Nguồn: Bronze `kaggle_v1` (9 b�
 | 1.5 Bất thường (thứ tự ngày, quy tắc nghiệp vụ, độ phủ, drift) | Notebook 01 mục 05; kiểm chứng ở notebook 02 | Đạt |
 | 1.6 Danh sách vấn đề: mô tả, mức độ, ảnh hưởng | Sổ vấn đề `m1_issues.md` (25 vấn đề); bản đầy đủ 91 phát hiện ở `issues.csv` (có cột `impact`) | Đạt |
 | 3 câu hỏi tự kiểm tra | Notebook 01 mục 08 (số in từ code); mục 3 dưới đây | Đạt |
+| Bảng profiling trong DB, sinh từ pipeline (OJT) | `python -m src.pipeline.profiling` chạy lại 2 notebook (`--execute`) và nạp 10 bảng `dq.eda_*` (ví dụ `dq.eda_issues`, `dq.eda_cleaning_rules`) | Đạt |
 
 **Kết quả chính:** 91 phát hiện; sau kiểm chứng còn **P0 2 · P1 34 · P2 55**. Hai việc P0 là bỏ 261.831 dòng trùng trong `geolocation` và gộp bảng con về mức đơn trước khi nối (nối thẳng làm tiền hàng tăng 4,6%). Giai đoạn dùng được: **01/2017 – 08/2018**.
 
@@ -25,8 +26,8 @@ Tổng hợp kết quả M1 của cả nhóm. Nguồn: Bronze `kaggle_v1` (9 b�
   - "Nhận xét" in từ code thay vì ô markdown viết tay, để vẫn đúng khi đổi dữ liệu.
 - **Sổ vấn đề chỉ giữ 25 vấn đề:** mọi vấn đề P0/P1 và các vấn đề nhóm đã xác nhận (notebook 02, review PR, họp nhóm), mỗi vấn đề ghi rõ *xác nhận bởi* ai. 48 phát hiện còn lại là ghi nhận P2 đã có cách xử lý mặc định, chỉ nằm trong `issues.csv`. Danh sách xác nhận nằm ở biến `CONFIRMED` trong `scripts/build_m1_issues.py`; nhóm chốt thêm thì thêm một dòng.
 - **Mọi vấn đề trong sổ đều đã được xác nhận.** 8 vấn đề P1 trước đó chỉ là nhận định của notebook 01 đã được duyệt ngày 22/12 (Quốc), sau khi truy vấn lại Bronze. Một vấn đề đổi nhận định: một đơn có nhiều đánh giá là **đặc thù tự nhiên** (khách đánh giá lại là có thật; 458/547 đơn là do tách giỏ), không phải lỗi. "Tháng thưa" và "tháng cuối chưa giao" gộp thành một vấn đề.
-- **Chuyển sang M2/M3:** chốt `avg_review_score` tính trên đơn nào (Long #5); đặc trưng tỷ lệ phí ship/giá (Long #7); 41 phát hiện "cần xác nhận" (đều là P2, đã có cách xử lý mặc định) sẽ thành ngưỡng của DQ suite ở M3.
-- **Đề nghị:** merge PR #6 sau khi một người chạy lại 2 notebook trên máy mình và thấy số khớp.
+- **Chuyển sang M2/M3:** các điểm còn mở của M1 (`avg_review_score` tính trên đơn nào, tỷ lệ phí ship/giá, cách xử lý từng cờ) đã chốt ở họp 23/12, xem mục 2.7 và [`docs/m2/plan_m2.md`](../m2/plan_m2.md). 41 phát hiện "cần xác nhận" (đều P2, đã có cách xử lý mặc định) sẽ thành ngưỡng của DQ suite ở M3.
+- **Trạng thái:** PR #6 đã merge. PR `m1_update_eda` khép lại M1: nạp kết quả profiling vào DB bằng pipeline, ghi quyết định họp 23/12 vào sổ vấn đề và báo cáo.
 
 ## 1. Data dictionary
 
@@ -157,12 +158,12 @@ Sổ vấn đề: [`m1_issues.md`](m1_issues.md), gồm **25 vấn đề** (P0/P
 
 ### 2.2 Đặc thù tự nhiên: gắn cờ, không xoá
 
-- **Ngày duyệt ghi trễ (1.359 đơn giao vận chuyển trước lúc duyệt):** 66% lệch dưới 24 giờ, 88% vẫn giao sau lúc mua. Tính thời gian xử lý từ lúc mua, không từ `order_approved_at`.
+- **Ngày duyệt ghi trễ (1.359 đơn giao vận chuyển trước lúc duyệt):** 66% lệch dưới 24 giờ, 88% vẫn giao sau lúc mua. Tính thời gian xử lý từ lúc mua, không từ `order_approved_at`. Họp 23/12 tách thành 2 cờ (mục 2.7).
 - **Giao trễ so với ngày hẹn:** ngày hẹn không phải một bước của quy trình. Tỷ lệ trễ (theo ngày): 6,8% đơn đã giao; tháng 1–8: **3,50% năm 2017, 7,73% năm 2018**. Tháng trễ cao bất thường: 11/2017, 02/2018, 03/2018.
 - **Đánh giá trước ngày nhận hàng:** 5.126 đánh giá (5,2% đơn delivered, so theo ngày) do khảo sát gửi theo ngày hẹn. Gắn cờ `is_reviewed_before_delivery`.
 - **Đánh giá của đơn chưa giao/huỷ:** 2.863 đánh giá. M2 chốt `avg_review_score` tính trên đơn nào.
 - **Một đơn nhiều đánh giá** (547 đơn; 202 đơn các đánh giá khác điểm): 458 đơn là do tách giỏ dùng chung đánh giá, phần còn lại là khách đánh giá lại (trung vị cách 5 ngày). Khoá `(review_id, order_id)`, gắn cờ `has_multiple_reviews`, điểm theo đơn lấy đánh giá mới nhất.
-- **Đơn tách giỏ:** 3.345 `customer_id` thừa so với khách thật; cả 789 `review_id` dùng chung đều cùng một khách. Đếm khách bằng `customer_unique_id`.
+- **Khách mua nhiều lần và đơn tách giỏ:** 3.345 `customer_id` thừa so với 96.096 khách thật, đến từ 2.997 khách mua từ 2 đơn trở lên; trong đó 847 cặp đơn cách nhau ≤ 10 phút là đơn tách giỏ. Cả 789 `review_id` dùng chung đều cùng một khách. Đếm khách bằng `customer_unique_id`; M2 gộp đơn thật theo ngưỡng ≤ 24 giờ (mục 2.7).
 - **775 đơn không có dòng hàng** (603 unavailable, 164 canceled): loại khỏi doanh thu.
 - **Thanh toán lệch tiền hàng:** 249 đơn lệch > 1 BRL; nhóm trả nhiều hơn 98,7% là trả góp (lãi trả góp). 17 đơn trả ít hơn chưa rõ. 80 đơn không có lượt thanh toán số 1.
 - **Bình luận thiếu nhiều** (tiêu đề 88%, nội dung 59%): ô tiêu đề có từ 05/2018. Không so tỷ lệ có bình luận giữa hai giai đoạn.
@@ -200,7 +201,23 @@ Quy tắc làm sạch tương ứng ở [`cleaning_rules.csv`](../eda/results/cl
 |---|---|---|
 | Mức ưu tiên của đặc thù tự nhiên | Tối đa **P1** | Vẫn gắn cờ ở Silver; chỉ lỗi thật mới là P0 |
 | Doanh thu (GMV) | Tổng `order_items.price`, **không gồm phí ship** | Phí ship phân tích riêng; `payment_value` chỉ dùng cho phân tích thanh toán |
-| Còn mở (M2) | `avg_review_score` tính trên mọi đơn hay chỉ đơn delivered | Long #5 |
+| `avg_review_score` (Long #5) | #12 chỉ tính đơn giao hợp lệ; #13 `last_review_score` tính mọi đơn; mỗi đơn lấy đánh giá trả lời muộn nhất đến 31/08/2018 | Họp 23/12, điểm 10 |
+
+
+### 2.7 Cập nhật sau họp 23/12
+
+Cách xử lý ở mục 2.1–2.2 là đề xuất của M1. Họp 23/12 chốt cách xử lý chính thức cho Silver và Gold như sau (chi tiết và người làm: [`docs/m2/plan_m2.md`](../m2/plan_m2.md), mục 1).
+
+| Vấn đề M1 | Quyết định | Cờ hoặc cột |
+|---|---|---|
+| Thứ tự thời gian | 250 đơn sai thứ tự thật: loại khỏi chỉ số thời gian. 1.132 đơn chỉ ghi trễ ngày duyệt (1.359 trừ 227 đơn thuộc nhóm 250): vẫn tính. 30 đơn trạng thái lệch ngày (có 14 đơn delivered thiếu ngày duyệt): cờ riêng | `has_timestamp_anomaly`, `is_approval_logged_late`, `has_status_date_conflict` |
+| Tên thành phố nhiều cách viết | Giữ tên gốc từng dòng, thêm cột chuẩn hoá để gom nhóm | `city`, `city_norm` |
+| 64 đánh giá trước ngày mua | Giữ ở Silver, gắn cờ; không dùng khi tính điểm đánh giá | `has_review_before_purchase` |
+| 610 sản phẩm thiếu danh mục (1,3% doanh thu) | Không xoá; null ở Silver, hiển thị `'unknown'` ở Gold | `is_category_missing` |
+| Tiền trả lệch tiền hàng (> 1 BRL) | 232 đơn trả dư do trả góp: bình thường. 17 đơn trả thiếu chưa rõ lý do: gắn cờ | `is_installment_interest_overpay`, `has_payment_mismatch` |
+| Ngày mốc và leak | Đơn chỉ tính là đã giao khi ngày giao ≤ `as_of_date` (59 đơn mua trước mốc nhưng giao sau mốc) | `as_of_date = 2018-08-31` |
+
+Nguyên tắc chung (4 mức): chỉ xoá dòng trùng y hệt; giá trị sai không cứu được thì để null và gắn cờ; bất thường có thể là thật thì giữ và gắn cờ; loại khỏi phép tính ở Gold hoặc trong truy vấn.
 
 ## 3. Trả lời câu hỏi tự kiểm tra
 

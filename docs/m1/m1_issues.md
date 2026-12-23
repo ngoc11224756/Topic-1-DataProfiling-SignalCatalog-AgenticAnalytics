@@ -102,8 +102,8 @@
 - **Bảng.cột:** orders.order_approved_at, order_delivered_carrier_date · **Số dòng:** 1,359 (1.37%)
 - **Ảnh hưởng:** thời gian xử lý, thời gian giao
 - **Kết luận kiểm chứng:** Giả thuyết đúng: ngày duyệt ghi trễ; phần giao trước cả lúc mua mới là lỗi thật.
-- **Xác nhận bởi:** notebook 02; review PR #6 (Ngọc, Diệp: chỉ kiểm theo quy trình)
-- **Đề xuất xử lý:** gắn cờ has_timestamp_anomaly, không xoá
+- **Xác nhận bởi:** notebook 02; review PR #6 (Ngọc, Diệp: chỉ kiểm theo quy trình); họp nhóm 23/12
+- **Đề xuất xử lý:** vẫn tính vào chỉ số; gắn cờ is_approval_logged_late
 
 <a id="7"></a>
 ### 7. EDA-OLI-03-008 · P1 · đặc thù tự nhiên
@@ -152,8 +152,8 @@
 - **Bảng.cột:** orders.order_purchase_timestamp, order_delivered_carrier_date, orders.order_approved_at, order_delivered_customer_date, orders.order_delivered_carrier_date, order_delivered_customer_date · **Số dòng:** tối đa 166 (0.17%)
 - **Ảnh hưởng:** thời gian xử lý, thời gian giao
 - **Kết luận kiểm chứng:** (N1) lỗi thật
-- **Xác nhận bởi:** review PR #6 (Ngọc, Diệp: chỉ kiểm theo quy trình)
-- **Đề xuất xử lý:** gắn cờ has_timestamp_anomaly, không xoá
+- **Xác nhận bởi:** review PR #6 (Ngọc, Diệp: chỉ kiểm theo quy trình); họp nhóm 23/12
+- **Đề xuất xử lý:** gắn cờ has_timestamp_anomaly, loại khỏi chỉ số thời gian, không xoá
 
 <a id="12"></a>
 ### 12. EDA-OLI-03-020 · P1 · lỗi thật
@@ -299,4 +299,4 @@
 
 Ghi nhận P2 (đặc thù hiển nhiên hoặc kết quả của kiểm tra tổng quát), đã có cách xử lý mặc định, không cần nhóm quyết định. Sang M3 các loại này thành cảnh báo có ngưỡng, không phải check báo lỗi.
 
-`null_values` 11, `rare_category` 8, `outlier_iqr` 5, `padded_string` 3, `zero_values` 3, `near_unique_key` 2, `null_cooccur` 2, `orphan_reference` 2, `hidden_missing` 2, `quantity_split_rows` 1, `multiple_payments` 1, `shared_review_id` 1, `orders_without_reviews` 1, `free_shipping` 1, `invalid_payment` 1, `orders_without_payments` 1, `no_key` 1, `operational_spike` 1, `spike_days` 1.
+`null_values` 11, `rare_category` 8, `outlier_iqr` 5, `zero_values` 3, `padded_string` 3, `null_cooccur` 2, `near_unique_key` 2, `hidden_missing` 2, `orphan_reference` 2, `quantity_split_rows` 1, `multiple_payments` 1, `shared_review_id` 1, `orders_without_reviews` 1, `free_shipping` 1, `invalid_payment` 1, `orders_without_payments` 1, `no_key` 1, `operational_spike` 1, `spike_days` 1.

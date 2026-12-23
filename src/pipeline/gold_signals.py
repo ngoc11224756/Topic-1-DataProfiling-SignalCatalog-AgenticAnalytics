@@ -1,4 +1,7 @@
-"""Gold layer & M3 DQ checks (M2 starter template — chưa chạy mặc định trong `run_all.py`).
+"""BẢN NHÁP, CHƯA DÙNG: Gold layer & M3 DQ checks (không được gọi trong `run_all.py`).
+
+Đọc theo kiến trúc cũ (bảng Postgres `silver.*`, `raw.*`) và chỉ có 10 signal; định nghĩa
+chính thức xem `docs/m2/plan_m2.md`. Sẽ được viết lại ở M2 sau khi Silver trên MinIO được merge.
 
 LƯU Ý CHO NHÓM:
 - File này là khung tham khảo cho giai đoạn M2/M3 (tính 10 Customer Signals theo `as_of_date` + kiểm tra DQ).
