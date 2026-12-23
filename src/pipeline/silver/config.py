@@ -31,7 +31,6 @@ BRAZIL_LNG_MAX = -32.0
 DEFAULT_STABLE_WINDOW_START = "2017-01-01 00:00:00"
 DEFAULT_STABLE_WINDOW_END = "2018-09-01 00:00:00"
 
-DEFAULT_SPLIT_CART_SECONDS = 600
 DEFAULT_MAX_SHIPPING_LIMIT_DAYS = 365
 DEFAULT_MAX_RECORDS_PER_FILE = 250_000
 TITLE_FORM_LAUNCH_DATE = "2018-05-01"
@@ -92,7 +91,6 @@ class SilverConfig:
     on_corrupt: str = "quarantine"
     stable_window_start: str = DEFAULT_STABLE_WINDOW_START
     stable_window_end: str = DEFAULT_STABLE_WINDOW_END
-    split_cart_seconds: int = DEFAULT_SPLIT_CART_SECONDS
     max_shipping_limit_days: int = DEFAULT_MAX_SHIPPING_LIMIT_DAYS
     title_form_launch_date: str = TITLE_FORM_LAUNCH_DATE
     payment_mismatch_tolerance_brl: float = PAYMENT_MISMATCH_TOLERANCE_BRL

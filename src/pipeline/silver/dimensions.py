@@ -56,8 +56,8 @@ def build_dim_geolocation(spark: SparkSession, ctx: SilverRunContext) -> SilverT
         F.lit(False),
     )
 
-    # Normalize & trim BEFORE deduplication so whitespace/casing/leading-zero duplicates
-    # do not bias median coordinates or mode city counts.
+    # Null out-of-Brazil coordinates FIRST (keeping Fernando de Noronha), THEN deduplicate,
+    # and finally aggregate median lat/lng + representative city & spaceless city_norm per ZIP.
     normalized_df = raw_df.select(
         zip_clean.alias("zip_code_prefix"),
         has_invalid_zip.alias("has_invalid_zip"),
@@ -67,6 +67,7 @@ def build_dim_geolocation(spark: SparkSession, ctx: SilverRunContext) -> SilverT
         F.when(in_brazil, lng_raw).alias("valid_lng"),
         in_brazil.alias("in_brazil"),
         outside_brazil.alias("outside_brazil"),
+        clean_nullable_string("geolocation_city").alias("city_raw"),
         city_norm.alias("city_norm"),
         F.upper(clean_nullable_string("geolocation_state")).alias("state_norm"),
         has_cast_error.alias("has_cast_error"),
@@ -83,27 +84,35 @@ def build_dim_geolocation(spark: SparkSession, ctx: SilverRunContext) -> SilverT
     typed_df = valid_pk_df.dropDuplicates(
         [
             "zip_code_prefix",
-            "lat_raw",
-            "lng_raw",
+            "valid_lat",
+            "valid_lng",
+            "city_raw",
             "city_norm",
             "state_norm",
+            "outside_brazil",
+            "has_cast_error",
         ]
     )
 
+    w_norm_cnt = Window.partitionBy("zip_code_prefix", "city_norm", "state_norm")
     w_mode = Window.partitionBy("zip_code_prefix").orderBy(
         F.col("city_norm").isNull().asc(),
-        F.col("_cnt").desc(),
+        F.col("_norm_cnt").desc(),
+        F.col("_raw_cnt").desc(),
         F.col("city_norm").asc_nulls_last(),
+        F.col("city_raw").asc_nulls_last(),
         F.col("state_norm").asc_nulls_last(),
     )
     mode_df = (
-        typed_df.groupBy("zip_code_prefix", "city_norm", "state_norm")
-        .agg(F.count("*").alias("_cnt"))
+        typed_df.groupBy("zip_code_prefix", "city_norm", "state_norm", "city_raw")
+        .agg(F.count("*").alias("_raw_cnt"))
+        .withColumn("_norm_cnt", F.sum("_raw_cnt").over(w_norm_cnt))
         .withColumn("_rn", F.row_number().over(w_mode))
         .filter(F.col("_rn") == 1)
         .select(
             F.col("zip_code_prefix").alias("_mode_zip"),
-            F.col("city_norm").alias("city"),
+            F.when(F.col("city_norm").isNotNull(), F.col("city_raw")).alias("city"),
+            F.col("city_norm").alias("city_norm"),
             F.col("state_norm").alias("state"),
         )
     )
@@ -143,6 +152,7 @@ def build_dim_geolocation(spark: SparkSession, ctx: SilverRunContext) -> SilverT
             "lat",
             "lng",
             "city",
+            "city_norm",
             "state",
             "raw_coord_count",
             "valid_coord_count",
@@ -190,7 +200,7 @@ def _build_party_dimension(
     city_col = f"{prefix}_city"
     state_col = f"{prefix}_state"
     zip_clean, has_invalid_zip = normalize_zip(zip_col)
-    city_clean, has_invalid_city = normalize_city(city_col, strip_state_suffix=True)
+    city_norm, has_invalid_city = normalize_city(city_col, strip_state_suffix=True)
 
     select_exprs = [clean_nullable_string(id_col).alias(id_col)]
     if include_unique_id:
@@ -198,8 +208,8 @@ def _build_party_dimension(
     select_exprs.extend(
         [
             zip_clean.alias(zip_col),
-            clean_nullable_string(city_col).alias(f"{prefix}_city_raw"),
-            city_clean.alias(city_col),
+            clean_nullable_string(city_col).alias(city_col),
+            city_norm.alias(f"{prefix}_city_norm"),
             F.upper(clean_nullable_string(state_col)).alias(state_col),
             has_invalid_zip.alias("has_invalid_zip"),
             has_invalid_city.alias("has_invalid_city"),
@@ -381,18 +391,15 @@ def build_products(spark: SparkSession, ctx: SilverRunContext) -> SilverTableSta
             dedup_df["_cat_pt_clean"] == full_tr["tr_cat_pt"],
             "left",
         )
-        .withColumn("is_missing_category", F.col("_cat_pt_clean").isNull())
+        .withColumn("is_category_missing", F.col("_cat_pt_clean").isNull())
         .withColumn(
             "has_untranslated_category",
             F.col("_cat_pt_clean").isNotNull() & F.col("tr_cat_en").isNull(),
         )
-        .withColumn(
-            "product_category_name_pt",
-            F.coalesce(F.col("_cat_pt_clean"), F.lit("unknown")),
-        )
+        .withColumn("product_category_name_pt", F.col("_cat_pt_clean"))
         .withColumn(
             "product_category_name_en",
-            F.coalesce(F.col("tr_cat_en"), F.col("_cat_pt_clean"), F.lit("unknown")),
+            F.coalesce(F.col("tr_cat_en"), F.col("_cat_pt_clean")),
         )
         .withColumn("has_invalid_weight", has_invalid_weight)
         .withColumn(
@@ -426,7 +433,7 @@ def build_products(spark: SparkSession, ctx: SilverRunContext) -> SilverTableSta
         .withColumn(
             "data_caveat",
             concat_caveats(
-                F.when(F.col("is_missing_category"), F.lit("missing_category")),
+                F.when(F.col("is_category_missing"), F.lit("category_missing")),
                 F.when(F.col("has_untranslated_category"), F.lit("untranslated_category")),
                 F.when(F.col("has_invalid_weight"), F.lit("invalid_weight")),
                 F.when(F.col("has_missing_dimensions"), F.lit("missing_dimensions")),
@@ -445,7 +452,7 @@ def build_products(spark: SparkSession, ctx: SilverRunContext) -> SilverTableSta
             "product_height_cm",
             "product_width_cm",
             "product_volume_cm3",
-            "is_missing_category",
+            "is_category_missing",
             "has_untranslated_category",
             "has_invalid_weight",
             "has_missing_dimensions",

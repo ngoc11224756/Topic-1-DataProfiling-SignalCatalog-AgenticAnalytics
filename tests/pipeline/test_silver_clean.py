@@ -285,6 +285,28 @@ def _write_synthetic_bronze(
             "2016-10-08 10:00:00",
             "2016-10-15 00:00:00",
         ),
+        # o9: carrier < approved AND delivered < approved (TRUE timestamp_anomaly, NOT approval_logged_late)
+        (
+            "o9",
+            "c6",
+            "delivered",
+            "2018-05-01 10:00:00",
+            "2018-05-05 10:00:00",
+            "2018-05-02 10:00:00",
+            "2018-05-03 10:00:00",
+            "2018-05-15 00:00:00",
+        ),
+        # o10: delivered missing approved_at (status_date_conflict, NOT timestamp_anomaly)
+        (
+            "o10",
+            "c7",
+            "delivered",
+            "2018-05-12 10:00:00",
+            None,
+            "2018-05-13 10:00:00",
+            "2018-05-16 10:00:00",
+            "2018-05-20 00:00:00",
+        ),
     ]
     if include_corrupt_col:
         order_cols_with_corrupt = [*order_cols, CORRUPT_RECORD_COLUMN]
@@ -439,13 +461,16 @@ def test_run_silver_end_to_end_and_edge_cases(
     }
     assert set(geo.keys()) == {"01003", "53990", "88010", "77777", "87365"}
     assert geo["01003"]["city"] == "sao paulo"
+    assert geo["01003"]["city_norm"] == "saopaulo"
     assert geo["01003"]["outside_brazil_coord_count"] == 1
     assert geo["01003"]["has_cast_error"] is True
     assert geo["53990"]["has_valid_coords"] is True  # Fernando de Noronha kept
-    assert geo["88010"]["city"] == "florianopolis"
+    assert geo["88010"]["city"] == "florian&oacute;polis"
+    assert geo["88010"]["city_norm"] == "florianopolis"
     assert geo["77777"]["has_valid_coords"] is False  # zip kept, bad coords nulled
     assert geo["77777"]["city"] is None
-    assert geo["87365"]["city"] == "4o centenario"
+    assert geo["77777"]["city_norm"] is None
+    assert geo["87365"]["city_norm"] == "4ocentenario"
 
     # customers checks
     cust = {
@@ -453,15 +478,19 @@ def test_run_silver_end_to_end_and_edge_cases(
     }
     assert len(cust) == 8  # c1 deduped
     assert cust["c1"]["customer_zip_code_prefix"] == "01003"
+    assert cust["c1"]["customer_city"] == "são paulo"
+    assert cust["c1"]["customer_city_norm"] == "saopaulo"
     assert cust["c1"]["has_geolocation_match"] is True
     assert cust["c3"]["has_geolocation_match"] is False
 
     # sellers checks
     sellers = {r["seller_id"]: r for r in spark.read.parquet(str(silver_dir / "sellers")).collect()}
     assert sellers["s1"]["seller_zip_code_prefix"] == "01003"
-    assert sellers["s1"]["seller_city"] is None
+    assert sellers["s1"]["seller_city"] == "04482255"
+    assert sellers["s1"]["seller_city_norm"] is None
     assert sellers["s1"]["has_invalid_city"] is True
-    assert sellers["s2"]["seller_city"] == "rio de janeiro"
+    assert sellers["s2"]["seller_city"] == "rio de janeiro / rio de janeiro"
+    assert sellers["s2"]["seller_city_norm"] == "riodejaneiro"
     assert sellers["s2"]["has_geolocation_match"] is False
 
     # products checks
@@ -477,8 +506,9 @@ def test_run_silver_end_to_end_and_edge_cases(
     assert prods["p3"]["product_category_name_en"] == "pc_gamer"
     assert prods["p3"]["has_cast_error"] is True
     assert prods["p4"]["product_category_name_en"] == "portable_kitchen_and_food_preparers"
-    assert prods["p5"]["product_category_name_pt"] == "unknown"
-    assert prods["p5"]["is_missing_category"] is True
+    assert prods["p5"]["product_category_name_pt"] is None
+    assert prods["p5"]["product_category_name_en"] is None
+    assert prods["p5"]["is_category_missing"] is True
     assert prods["p6"]["has_untranslated_category"] is True
     assert prods["p6"]["product_category_name_en"] == "categoria_nova_pt"
 
@@ -525,29 +555,43 @@ def test_run_silver_end_to_end_and_edge_cases(
     assert revs[("r2", "o1")]["is_post_title_form_launch"] is True
     assert revs[("r7", "o7")]["is_delivered_order_review"] is False
 
-    # orders checks (no fan-out, split flags, date-based lateness, split-cart)
+    # orders checks (no fan-out, M2 mutually exclusive flags, date-based lateness)
     orders_df = spark.read.parquet(str(silver_dir / "orders"))
     assert "order_review_score" not in orders_df.columns
+    assert "is_same_day_split_order" not in orders_df.columns
+    assert "is_true_repeat_order" not in orders_df.columns
+    assert "has_approved_lag" not in orders_df.columns
+    assert "customer_city_norm" in orders_df.columns
     orders = {r["order_id"]: r for r in orders_df.collect()}
-    assert len(orders) == 8  # o1 deduped, o_bad quarantined
+    assert len(orders) == 10  # o1 deduped, o_bad quarantined
     assert orders["o1"]["items_price_total"] == Decimal("150.00")
     assert orders["o1"]["order_gross_value"] == Decimal("170.00")
     assert orders["o1"]["payment_total"] == Decimal("185.00")
-    assert orders["o1"]["has_payment_mismatch"] is True
+    assert orders["o1"]["has_payment_mismatch"] is False
     assert orders["o1"]["is_installment_interest_overpay"] is True
     assert orders["o1"]["is_delivered_late"] is False  # same calendar day
+    assert orders["o1"]["customer_city"] == "são paulo"
+    assert orders["o1"]["customer_city_norm"] == "saopaulo"
     assert orders["o2"]["is_delivered_late"] is True
     assert orders["o2"]["delivery_delay_days"] == 1
-    assert orders["o2"]["is_same_day_split_order"] is True
-    assert orders["o3"]["is_true_repeat_order"] is True
+    assert orders["o2"]["seconds_since_prev_order"] == 300
+    assert orders["o2"]["has_payment_mismatch"] is True  # underpaid 0 vs 90
+    assert orders["o2"]["is_installment_interest_overpay"] is False
     assert orders["o3"]["has_missing_seq_one"] is True
-    assert orders["o4"]["has_approved_lag"] is True
+    assert orders["o4"]["is_approval_logged_late"] is True
     assert orders["o4"]["has_timestamp_anomaly"] is False
+    assert orders["o4"]["has_status_date_conflict"] is False
     assert orders["o5"]["is_carrier_handoff_after_estimated"] is True
     assert orders["o5"]["has_timestamp_anomaly"] is False
     assert orders["o6"]["has_timestamp_anomaly"] is True
-    assert orders["o7"]["has_timestamp_anomaly"] is True
+    assert orders["o6"]["is_approval_logged_late"] is False
+    assert orders["o7"]["has_status_date_conflict"] is True
+    assert orders["o7"]["has_timestamp_anomaly"] is False
     assert orders["o8"]["is_complete_period"] is False
+    assert orders["o9"]["has_timestamp_anomaly"] is True
+    assert orders["o9"]["is_approval_logged_late"] is False
+    assert orders["o10"]["has_status_date_conflict"] is True
+    assert orders["o10"]["has_timestamp_anomaly"] is False
 
     # Idempotency check: re-running yields identical row counts
     second_report = run_silver(
@@ -577,7 +621,7 @@ def test_run_silver_without_corrupt_column_backwards_compat(
         silver_base_uri=str(silver_dir),
     )
     assert all(s.corrupt_rows == 0 for s in report.tables.values())
-    assert report.tables["orders"].output_rows == 8
+    assert report.tables["orders"].output_rows == 10
 
 
 def test_run_silver_on_corrupt_fail_raises(

@@ -11,7 +11,6 @@ from src.common.logging_utils import format_summary_table, generate_run_id, get_
 from src.pipeline.silver.config import (
     DEFAULT_MAX_RECORDS_PER_FILE,
     DEFAULT_MAX_SHIPPING_LIMIT_DAYS,
-    DEFAULT_SPLIT_CART_SECONDS,
     DEFAULT_STABLE_WINDOW_END,
     DEFAULT_STABLE_WINDOW_START,
     SILVER_MANIFEST_NAME,
@@ -50,7 +49,6 @@ def run_silver(
     on_corrupt: str = "quarantine",
     stable_window_start: str = DEFAULT_STABLE_WINDOW_START,
     stable_window_end: str = DEFAULT_STABLE_WINDOW_END,
-    split_cart_seconds: int = DEFAULT_SPLIT_CART_SECONDS,
     max_shipping_limit_days: int = DEFAULT_MAX_SHIPPING_LIMIT_DAYS,
     max_records_per_file: int = DEFAULT_MAX_RECORDS_PER_FILE,
     silver_config: SilverConfig | None = None,
@@ -61,7 +59,6 @@ def run_silver(
         on_corrupt=on_corrupt,
         stable_window_start=stable_window_start,
         stable_window_end=stable_window_end,
-        split_cart_seconds=split_cart_seconds,
         max_shipping_limit_days=max_shipping_limit_days,
         max_records_per_file=max_records_per_file,
     )

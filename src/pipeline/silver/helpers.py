@@ -93,7 +93,7 @@ def normalize_zip(col_name: str) -> tuple[Column, Column]:
 
 
 def normalize_city(col_name: str, strip_state_suffix: bool = True) -> tuple[Column, Column]:
-    """Normalize Brazilian city names: diacritics, ordinal º/ª, punctuation, state suffix."""
+    """Compute spaceless normalized city key (e.g. 'São Paulo' -> 'saopaulo') and invalid flag."""
     from pyspark.sql import functions as F
 
     raw_trimmed = clean_nullable_string(col_name)
@@ -106,17 +106,17 @@ def normalize_city(col_name: str, strip_state_suffix: bool = True) -> tuple[Colu
     c = F.translate(c, DIACRITIC_FROM, DIACRITIC_TO)
     c = F.regexp_replace(c, r"['`´\-\.\*\(\)]", " ")
     c = F.regexp_replace(c, r"[^a-z0-9 ]", "")
-    c = F.trim(F.regexp_replace(c, r"\s+", " "))
-    city_clean = F.when(
-        c.isNotNull()
-        & (c != "")
-        & ~c.rlike(r"^[0-9]+$")
-        & (c != "cidade")
-        & ~c.isin(*HIDDEN_MISSING_TOKENS),
-        c,
+    c_words = F.trim(F.regexp_replace(c, r"\s+", " "))
+    valid_cond = (
+        c_words.isNotNull()
+        & (c_words != "")
+        & ~c_words.rlike(r"^[0-9]+$")
+        & (c_words != "cidade")
+        & ~c_words.isin(*HIDDEN_MISSING_TOKENS)
     )
-    has_invalid_city = F.coalesce(raw_trimmed.isNotNull() & city_clean.isNull(), F.lit(False))
-    return city_clean, has_invalid_city
+    city_norm = F.when(valid_cond, F.regexp_replace(c_words, " ", ""))
+    has_invalid_city = F.coalesce(raw_trimmed.isNotNull() & city_norm.isNull(), F.lit(False))
+    return city_norm, has_invalid_city
 
 
 def validate_required_columns(

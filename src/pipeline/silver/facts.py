@@ -567,6 +567,7 @@ def build_orders(
         "customer_unique_id",
         "customer_zip_code_prefix",
         "customer_city",
+        "customer_city_norm",
         "customer_state",
         "has_geolocation_match",
     )
@@ -691,22 +692,6 @@ def build_orders(
                 F.unix_timestamp("order_purchase_ts") - F.unix_timestamp("_prev_purchase_ts"),
             ),
         )
-        .withColumn(
-            "is_same_day_split_order",
-            F.coalesce(
-                F.col("seconds_since_prev_order").isNotNull()
-                & (F.col("seconds_since_prev_order") <= F.lit(cfg.split_cart_seconds)),
-                F.lit(False),
-            ),
-        )
-        .withColumn(
-            "is_true_repeat_order",
-            F.coalesce(
-                F.col("seconds_since_prev_order").isNotNull()
-                & (F.col("seconds_since_prev_order") > F.lit(cfg.split_cart_seconds)),
-                F.lit(False),
-            ),
-        )
         .withColumn("item_count", F.coalesce(F.col("item_count"), F.lit(0)))
         .withColumn(
             "distinct_product_count",
@@ -729,20 +714,20 @@ def build_orders(
             ),
         )
         .withColumn(
-            "has_payment_mismatch",
+            "is_installment_interest_overpay",
             F.coalesce(
                 (F.col("item_count") > 0)
                 & (F.col("payment_count") > 0)
-                & (F.abs(F.col("payment_total") - F.col("order_gross_value")) > tolerance_dec),
+                & ((F.col("payment_total") - F.col("order_gross_value")) > tolerance_dec),
                 F.lit(False),
             ),
         )
         .withColumn(
-            "is_installment_interest_overpay",
+            "has_payment_mismatch",
             F.coalesce(
-                F.col("has_payment_mismatch")
-                & (F.col("payment_total") > F.col("order_gross_value"))
-                & (F.coalesce(F.col("max_installments"), F.lit(0)) > 1),
+                (F.col("item_count") > 0)
+                & (F.col("payment_count") > 0)
+                & ((F.col("order_gross_value") - F.col("payment_total")) > tolerance_dec),
                 F.lit(False),
             ),
         )
@@ -787,22 +772,6 @@ def build_orders(
             ),
         )
         .withColumn(
-            "has_approved_lag",
-            F.coalesce(
-                (
-                    F.col("order_carrier_ts").isNotNull()
-                    & F.col("order_approved_ts").isNotNull()
-                    & (F.col("order_carrier_ts") < F.col("order_approved_ts"))
-                )
-                | (
-                    F.col("order_delivered_ts").isNotNull()
-                    & F.col("order_approved_ts").isNotNull()
-                    & (F.col("order_delivered_ts") < F.col("order_approved_ts"))
-                ),
-                F.lit(False),
-            ),
-        )
-        .withColumn(
             "is_carrier_handoff_after_estimated",
             F.coalesce(
                 F.col("order_carrier_ts").isNotNull()
@@ -835,6 +804,27 @@ def build_orders(
                     & (F.col("order_delivered_ts") < F.col("order_carrier_ts"))
                 )
                 | (
+                    F.col("order_delivered_ts").isNotNull()
+                    & F.col("order_approved_ts").isNotNull()
+                    & (F.col("order_delivered_ts") < F.col("order_approved_ts"))
+                ),
+                F.lit(False),
+            ),
+        )
+        .withColumn(
+            "is_approval_logged_late",
+            F.coalesce(
+                F.col("order_carrier_ts").isNotNull()
+                & F.col("order_approved_ts").isNotNull()
+                & (F.col("order_carrier_ts") < F.col("order_approved_ts"))
+                & ~F.col("has_timestamp_anomaly"),
+                F.lit(False),
+            ),
+        )
+        .withColumn(
+            "has_status_date_conflict",
+            F.coalesce(
+                (
                     (F.col("order_status") == "delivered")
                     & (
                         F.col("order_delivered_ts").isNull()
@@ -864,7 +854,8 @@ def build_orders(
                 F.when(F.col("item_count") == 0, F.lit("no_order_items")),
                 F.when(F.col("payment_count") == 0, F.lit("no_order_payments")),
                 F.when(F.col("has_timestamp_anomaly"), F.lit("timestamp_anomaly")),
-                F.when(F.col("has_approved_lag"), F.lit("approved_lag")),
+                F.when(F.col("is_approval_logged_late"), F.lit("approval_logged_late")),
+                F.when(F.col("has_status_date_conflict"), F.lit("status_date_conflict")),
                 F.when(F.col("has_payment_mismatch"), F.lit("payment_mismatch")),
                 F.when(F.col("has_payment_anomaly"), F.lit("payment_anomaly")),
                 F.when(F.col("has_cast_error"), F.lit("cast_error")),
@@ -876,6 +867,7 @@ def build_orders(
             "customer_unique_id",
             "customer_zip_code_prefix",
             "customer_city",
+            "customer_city_norm",
             "customer_state",
             "has_geolocation_match",
             "has_orphan_customer",
@@ -888,8 +880,6 @@ def build_orders(
             "order_estimated_ts",
             "customer_order_seq",
             "seconds_since_prev_order",
-            "is_same_day_split_order",
-            "is_true_repeat_order",
             "item_count",
             "distinct_product_count",
             "distinct_seller_count",
@@ -909,7 +899,8 @@ def build_orders(
             "delivery_days_actual",
             "delivery_delay_days",
             "is_delivered_late",
-            "has_approved_lag",
+            "is_approval_logged_late",
+            "has_status_date_conflict",
             "is_carrier_handoff_after_estimated",
             "has_timestamp_anomaly",
             "is_complete_period",
