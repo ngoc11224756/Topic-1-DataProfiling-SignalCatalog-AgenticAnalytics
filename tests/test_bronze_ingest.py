@@ -74,18 +74,21 @@ def _make_settings(tmp_path: Path) -> Settings:
     )
 
 
-def _write_all_raw_csvs(raw_dir: Path) -> dict[str, int]:
+def _write_all_raw_csvs(raw_dir: Path, include_corrupt: bool = False) -> dict[str, int]:
     raw_dir.mkdir(parents=True, exist_ok=True)
+    orders_csv = (
+        '"order_id","customer_id","order_status","order_purchase_timestamp",'
+        '"order_approved_at","order_delivered_carrier_date",'
+        '"order_delivered_customer_date","order_estimated_delivery_date"\n'
+        '"o1","c1","delivered","2018-01-01 00:00:00","2018-01-01 01:00:00",'
+        '"2018-01-02 00:00:00","2018-01-05 00:00:00","2018-01-10 00:00:00"\n'
+    )
+    if include_corrupt:
+        orders_csv += (
+            "o2,c2,delivered,2018-01-02,2018-01-02,2018-01-03,2018-01-04,2018-01-05,EXTRA_BAD_COL\n"
+        )
     text_fixtures: dict[str, str] = {
-        "orders": (
-            '"order_id","customer_id","order_status","order_purchase_timestamp",'
-            '"order_approved_at","order_delivered_carrier_date",'
-            '"order_delivered_customer_date","order_estimated_delivery_date"\n'
-            '"o1","c1","delivered","2018-01-01 00:00:00","2018-01-01 01:00:00",'
-            '"2018-01-02 00:00:00","2018-01-05 00:00:00","2018-01-10 00:00:00"\n'
-            "o2,c2,delivered,2018-01-02,2018-01-02,2018-01-03,2018-01-04,"
-            "2018-01-05,EXTRA_BAD_COL\n"
-        ),
+        "orders": orders_csv,
         "customers": (
             '"customer_id","customer_unique_id","customer_zip_code_prefix",'
             '"customer_city","customer_state"\n'
@@ -134,7 +137,7 @@ def _write_all_raw_csvs(raw_dir: Path) -> dict[str, int]:
     )
 
     return {
-        "orders": 2,
+        "orders": 2 if include_corrupt else 1,
         "customers": 1,
         "order_items": 1,
         "order_payments": 1,
@@ -147,11 +150,12 @@ def _write_all_raw_csvs(raw_dir: Path) -> dict[str, int]:
 
 
 def test_run_bronze_batch_all_tables(spark: object, tmp_path: Path) -> None:
+    from pyspark.sql import functions as F
     from pyspark.sql.types import StringType
 
     raw_dir = tmp_path / "raw"
     output_dir = tmp_path / "bronze"
-    expected_counts = _write_all_raw_csvs(raw_dir)
+    expected_counts = _write_all_raw_csvs(raw_dir, include_corrupt=False)
     settings = _make_settings(tmp_path)
 
     counts = run_bronze_batch(
@@ -172,6 +176,7 @@ def test_run_bronze_batch_all_tables(spark: object, tmp_path: Path) -> None:
         )
         versions = {row["_dataset_version"] for row in df.select("_dataset_version").collect()}
         assert versions == {"test_v1"}
+        assert df.filter(F.col(CORRUPT_RECORD_COLUMN).isNotNull()).count() == 0
 
     translation_df = spark.read.parquet(
         str(output_dir / "test_v1" / "product_category_name_translation")
@@ -187,6 +192,33 @@ def test_run_bronze_batch_all_tables(spark: object, tmp_path: Path) -> None:
     items_df = spark.read.parquet(str(output_dir / "test_v1" / "order_items"))
     assert isinstance(items_df.schema["price"].dataType, StringType)
     assert items_df.select("price").collect()[0]["price"] == "BAD_PRICE"
+
+    orders_df = spark.read.parquet(str(output_dir / "test_v1" / "orders"))
+    order_rows = orders_df.select("order_id", CORRUPT_RECORD_COLUMN).collect()
+    assert len(order_rows) == 1
+    assert order_rows[0]["order_id"] == "o1"
+    assert order_rows[0][CORRUPT_RECORD_COLUMN] is None
+
+
+def test_run_bronze_batch_allow_corrupt_captures_corrupt_record(
+    spark: object, tmp_path: Path
+) -> None:
+    raw_dir = tmp_path / "raw"
+    output_dir = tmp_path / "bronze_allow"
+    expected_counts = _write_all_raw_csvs(raw_dir, include_corrupt=True)
+    settings = _make_settings(tmp_path)
+
+    counts = run_bronze_batch(
+        spark=spark,
+        input_dir=raw_dir,
+        dataset_version="test_v1",
+        settings=settings,
+        max_workers=4,
+        run_id="test_run_allow_corrupt",
+        output_dir=output_dir,
+        fail_on_corrupt=False,
+    )
+    assert counts == expected_counts
 
     orders_df = spark.read.parquet(str(output_dir / "test_v1" / "orders"))
     order_rows = orders_df.select("order_id", CORRUPT_RECORD_COLUMN).collect()
@@ -247,24 +279,25 @@ def test_run_bronze_stream_available_now(spark: object, tmp_path: Path) -> None:
             assert isinstance(field.dataType, StringType)
 
 
+@pytest.mark.parametrize("max_workers", [1, 4])
 def test_run_bronze_batch_fail_on_corrupt_aborts_before_write(
-    spark: object, tmp_path: Path
+    spark: object, tmp_path: Path, max_workers: int
 ) -> None:
     raw_dir = tmp_path / "raw"
     output_dir = tmp_path / "bronze_fail"
-    _write_all_raw_csvs(raw_dir)
+    _write_all_raw_csvs(raw_dir, include_corrupt=True)
     settings = _make_settings(tmp_path)
 
+    # Default behavior (no fail_on_corrupt arg) must fail fast on corrupt CSV rows.
     with pytest.raises(ValueError, match="corrupt CSV record"):
         run_bronze_batch(
             spark=spark,
             input_dir=raw_dir,
             dataset_version="test_v1",
             settings=settings,
-            max_workers=1,
-            run_id="test_run_fail_corrupt",
+            max_workers=max_workers,
+            run_id=f"test_run_fail_corrupt_{max_workers}",
             output_dir=output_dir,
-            fail_on_corrupt=True,
         )
 
     assert not (output_dir / "test_v1" / "orders").exists()
@@ -305,6 +338,7 @@ def test_run_bronze_stream_rejects_mismatched_landing_headers(
 def test_run_bronze_stream_fail_on_corrupt_raises(spark: object, tmp_path: Path) -> None:
     landing_dir = tmp_path / "landing_corrupt" / "sellers"
     landing_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = tmp_path / "out"
     settings = _make_settings(tmp_path)
 
     (landing_dir / "part1.csv").write_text(
@@ -315,6 +349,7 @@ def test_run_bronze_stream_fail_on_corrupt_raises(spark: object, tmp_path: Path)
         newline="\n",
     )
 
+    # Default behavior (no fail_on_corrupt arg) must abort before writing Parquet.
     with pytest.raises(ValueError, match="corrupt CSV record"):
         run_bronze_stream(
             spark=spark,
@@ -323,7 +358,91 @@ def test_run_bronze_stream_fail_on_corrupt_raises(spark: object, tmp_path: Path)
             dataset_version="stream_v1",
             once=True,
             settings=settings,
-            output_dir=tmp_path / "out",
+            output_dir=output_dir,
             checkpoint_dir=tmp_path / "chk",
-            fail_on_corrupt=True,
         )
+
+    assert not (output_dir / "stream_v1" / "sellers").exists()
+
+
+def test_run_bronze_stream_allow_corrupt_writes_corrupt_record(
+    spark: object, tmp_path: Path
+) -> None:
+    landing_dir = tmp_path / "landing_corrupt_allow" / "sellers"
+    landing_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = tmp_path / "out_allow"
+    settings = _make_settings(tmp_path)
+
+    (landing_dir / "part1.csv").write_text(
+        "seller_id,seller_zip_code_prefix,seller_city,seller_state\n"
+        "s1,01001,sao paulo,SP\n"
+        "s2,01002,sao paulo,SP,EXTRA_BAD_COL\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    run_bronze_stream(
+        spark=spark,
+        landing_dir=landing_dir,
+        table_name="sellers",
+        dataset_version="stream_v1",
+        once=True,
+        settings=settings,
+        output_dir=output_dir,
+        checkpoint_dir=tmp_path / "chk_allow",
+        fail_on_corrupt=False,
+    )
+
+    df = spark.read.parquet(str(output_dir / "stream_v1" / "sellers"))
+    rows = df.select("seller_id", CORRUPT_RECORD_COLUMN).collect()
+    assert len(rows) == 2
+    valid_rows = [row for row in rows if row[CORRUPT_RECORD_COLUMN] is None]
+    corrupt_rows = [row for row in rows if row[CORRUPT_RECORD_COLUMN] is not None]
+    assert len(valid_rows) == 1
+    assert valid_rows[0]["seller_id"] == "s1"
+    assert len(corrupt_rows) == 1
+    assert "EXTRA_BAD_COL" in corrupt_rows[0][CORRUPT_RECORD_COLUMN]
+
+
+def test_run_all_main_fails_on_corrupt_by_default(
+    spark: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.pipeline import run_all
+
+    raw_dir = tmp_path / "raw"
+    output_dir = tmp_path / "cli_bronze"
+    _write_all_raw_csvs(raw_dir, include_corrupt=True)
+
+    class _LocalSettings(Settings):
+        def lake_uri(
+            self,
+            layer: str,
+            table: str,
+            dataset_version: str | None = None,
+            as_of_date: str | None = None,
+        ) -> str:
+            ver = dataset_version or self.dataset_version
+            return str(output_dir / ver / table)
+
+    class _NoStopSparkProxy:
+        def __init__(self, real_spark: object) -> None:
+            self._real_spark = real_spark
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._real_spark, name)
+
+        def stop(self) -> None:
+            pass
+
+    base = _make_settings(tmp_path)
+    local_settings = _LocalSettings(**base.__dict__)
+
+    monkeypatch.setattr(run_all, "get_settings", lambda: local_settings)
+    monkeypatch.setattr(run_all, "get_spark", lambda settings=None: _NoStopSparkProxy(spark))
+
+    with pytest.raises(ValueError, match="corrupt CSV record"):
+        run_all.main(
+            ["--skip-migrate", "--input-dir", str(raw_dir), "--dataset-version", "test_v1"]
+        )
+
+    assert not (output_dir / "test_v1" / "orders").exists()

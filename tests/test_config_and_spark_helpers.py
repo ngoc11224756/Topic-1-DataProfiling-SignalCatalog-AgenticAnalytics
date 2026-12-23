@@ -151,10 +151,19 @@ def test_parse_args_validates_positive_ints_and_fail_on_corrupt(
 ) -> None:
     _set_required_env(monkeypatch)
 
+    default_args = parse_args([])
+    assert default_args.fail_on_corrupt is True
+
     args = parse_args(["--max-workers", "2", "--max-files-per-trigger", "5", "--fail-on-corrupt"])
     assert args.max_workers == 2
     assert args.max_files_per_trigger == 5
     assert args.fail_on_corrupt is True
+
+    allow_args = parse_args(["--allow-corrupt"])
+    assert allow_args.fail_on_corrupt is False
+
+    with pytest.raises(SystemExit):
+        parse_args(["--fail-on-corrupt", "--allow-corrupt"])
 
     for bad_argv in (
         ["--max-workers", "0"],
@@ -168,6 +177,7 @@ def test_parse_args_validates_positive_ints_and_fail_on_corrupt(
 
 def test_configure_logging_sets_utc_formatter_on_existing_handlers() -> None:
     root = logging.getLogger()
+    prev_level = root.level
     dummy = logging.StreamHandler()
     root.addHandler(dummy)
     try:
@@ -178,3 +188,14 @@ def test_configure_logging_sets_utc_formatter_on_existing_handlers() -> None:
         assert "%(asctime)s" in (dummy.formatter._fmt or "")
     finally:
         root.removeHandler(dummy)
+        root.setLevel(prev_level)
+
+
+def test_configure_logging_invalid_level_falls_back_to_info() -> None:
+    root = logging.getLogger()
+    prev_level = root.level
+    try:
+        configure_logging("getLogger")
+        assert root.level == logging.INFO
+    finally:
+        root.setLevel(prev_level)
