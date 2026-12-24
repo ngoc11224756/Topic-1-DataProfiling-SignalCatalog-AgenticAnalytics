@@ -11,20 +11,24 @@ RUN ln -sf "$(which python3)" /usr/local/bin/python && \
 
 WORKDIR /app
 
+# Download PostgreSQL JDBC + Hadoop S3A + Spark Cloud Committer JARs using a persistent
+# BuildKit Ivy cache mount (clears only /tmp/ivy-cache/jars so stale resolved JARs never
+# leak across version bumps, while keeping /tmp/ivy-cache/cache for fast offline reuse),
+# and copy only needed non-colliding JARs (deduplicating by artifact name) into /opt/spark/jars/.
+RUN --mount=type=cache,id=spark-ivy-cache,target=/tmp/ivy-cache \
+    rm -rf /tmp/ivy-cache/jars && \
+    python -c "import pathlib, re, shutil, pyspark; from pyspark.sql import SparkSession; pkgs = f'org.postgresql:postgresql:42.7.4,org.apache.hadoop:hadoop-aws:3.4.1,org.apache.spark:spark-hadoop-cloud_2.13:{pyspark.__version__}'; s = SparkSession.builder.master('local[1]').config('spark.jars.ivy', '/tmp/ivy-cache').config('spark.jars.packages', pkgs).getOrCreate(); s.stop(); spark_jars = pathlib.Path('/opt/spark/jars'); ver_re = re.compile(r'-[0-9].*'); existing = {ver_re.sub('', p.stem) for p in spark_jars.glob('*.jar')}; skip_prefixes = ('com.google.cloud', 'org.apache.hadoop_hadoop-azure', 'org.apache.hadoop_hadoop-aliyun', 'org.apache.hadoop_hadoop-huaweicloud', 'com.microsoft', 'com.aliyun', 'com.huaweicloud'); [(shutil.copy2(j, spark_jars / j.name), existing.add(art)) for j in sorted(pathlib.Path('/tmp/ivy-cache/jars').glob('*.jar')) if not j.name.startswith(skip_prefixes) and (art := ver_re.sub('', j.stem.split('_', 1)[-1])) not in existing]"
+
 # Install only lightweight non-Spark dependencies (Spark + Java + PySpark are already in base image)
-RUN pip install --no-cache-dir \
+RUN --mount=type=cache,id=pip-cache,target=/root/.cache/pip \
+    pip install \
+    "pandas>=2.0.0,<3.0.0" \
     "python-dotenv>=1.0.0" \
     "psycopg[binary]>=3.2.0" \
     "sqlalchemy>=2.0.0" \
     "yoyo-migrations>=9.0.0" \
     "kagglehub>=1.0.0" \
     "pytest>=8.0.0"
-
-# Download PostgreSQL JDBC + Hadoop S3A + Spark Cloud Committer JARs into an explicit Ivy cache,
-# copy only needed non-colliding JARs (deduplicating by artifact name) into /opt/spark/jars/,
-# and clean up the cache in the same layer.
-RUN python -c "import pathlib, re, shutil, pyspark; from pyspark.sql import SparkSession; pkgs = f'org.postgresql:postgresql:42.7.4,org.apache.hadoop:hadoop-aws:3.4.1,org.apache.spark:spark-hadoop-cloud_2.13:{pyspark.__version__}'; s = SparkSession.builder.master('local[1]').config('spark.jars.ivy', '/tmp/ivy-cache').config('spark.jars.packages', pkgs).getOrCreate(); s.stop(); spark_jars = pathlib.Path('/opt/spark/jars'); ver_re = re.compile(r'-[0-9].*'); existing = {ver_re.sub('', p.stem) for p in spark_jars.glob('*.jar')}; skip_prefixes = ('com.google.cloud', 'org.apache.hadoop_hadoop-azure', 'org.apache.hadoop_hadoop-aliyun', 'org.apache.hadoop_hadoop-huaweicloud', 'com.microsoft', 'com.aliyun', 'com.huaweicloud'); [(shutil.copy2(j, spark_jars / j.name), existing.add(art)) for j in sorted(pathlib.Path('/tmp/ivy-cache/jars').glob('*.jar')) if not j.name.startswith(skip_prefixes) and (art := ver_re.sub('', j.stem.split('_', 1)[-1])) not in existing]" && \
-    rm -rf /tmp/ivy-cache
 
 COPY pyproject.toml README.md yoyo.ini ./
 COPY src ./src
