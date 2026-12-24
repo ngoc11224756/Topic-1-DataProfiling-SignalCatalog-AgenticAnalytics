@@ -18,12 +18,14 @@
 
 ```text
 .
+├── .github/            # CI workflow, PR template & SECURITY.md
 ├── docker/             # Docker Compose (MinIO, PostgreSQL, PySpark ETL) & Dockerfile.pyspark
 ├── migrations/         # SQL migrations quản lý bằng yoyo-migrations (001_init_schemas, 002_dq_tables)
-├── docs/               # Tài liệu dự án (đề bài, báo cáo M1, kết quả EDA, hướng dẫn pipeline)
+├── docs/               # Tài liệu dự án (đề bài, báo cáo M1, kế hoạch M2, kết quả EDA, hướng dẫn pipeline)
 │   ├── topic-1-problem-statement.md
 │   ├── PIPELINE_QUICKSTART.md
-│   ├── m1/             # m1_tonghop_report.md, m1_issues.md, m1_eda_team_design.md
+│   ├── m1/             # m1_tonghop_report.md, m1_issues.md, m1_eda_team_design.md, review_log.md
+│   ├── m2/             # plan_m2.md
 │   └── eda/results/    # Bảng CSV tổng hợp EDA, cleaning_rules.csv, manifest.json & figures/
 ├── notebooks/          # Các notebook EDA (01_m1_eda.ipynb, 02_m1_eda_checks.ipynb)
 ├── scripts/            # Script hỗ trợ (build_m1_issues.py, setup_spark4.ps1, setup_wsl.sh)
@@ -63,6 +65,10 @@ pip install -e ".[etl,eda,dev]"    # Đầy đủ (ETL + EDA + Dev)
 # pip install -e ".[etl]"          # Chỉ cài nhóm ETL (pyspark, kagglehub)
 # pip install -e ".[dev]"          # Chỉ cài công cụ lint/test (ruff, pytest, pre-commit)
 ```
+
+> **Hỗ trợ cài PySpark cục bộ (tùy chọn):**
+> - **Windows PowerShell:** `powershell -ExecutionPolicy Bypass -File scripts\setup_spark4.ps1` (kiểm tra/cài Java 17+, đồng bộ PySpark 4.0 trong `.venv`).
+> - **WSL (Ubuntu, chạy notebook không cần `winutils`):** `bash scripts/setup_wsl.sh`.
 
 ### 2. Tạo file biến môi trường `.env`
 ```bash
