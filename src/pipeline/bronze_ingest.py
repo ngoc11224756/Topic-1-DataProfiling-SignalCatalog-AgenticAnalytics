@@ -178,6 +178,65 @@ def _add_lineage(df: DataFrame, source_file: str, dataset_version: str) -> DataF
     )
 
 
+def _count_and_validate_corrupt(
+    df: DataFrame,
+    *,
+    first_col: str,
+    table_name: str,
+    target_uri: str,
+    run_id: str,
+    mode: str,
+    fail_on_corrupt: bool,
+    batch_id: int | None = None,
+) -> tuple[int, int]:
+    """Count rows and `_corrupt_record` rows in one pass; warn or fail before write."""
+    from pyspark.sql import functions as F
+
+    # Reference a real CSV column alongside `_corrupt_record` so Spark's CSV
+    # analyzer allows the aggregation before any Parquet write occurs.
+    stats = df.agg(
+        F.count(F.coalesce(F.col(first_col), F.lit(""))).alias("row_count"),
+        F.sum(F.when(F.col(CORRUPT_RECORD_COLUMN).isNotNull(), 1).otherwise(0)).alias(
+            "corrupt_count"
+        ),
+    ).collect()[0]
+    row_count = int(stats["row_count"] or 0)
+    corrupt_count = int(stats["corrupt_count"] or 0)
+
+    if corrupt_count > 0:
+        if batch_id is not None:
+            logger.warning(
+                "[Bronze][%s] run_id=%s table=%s batch_id=%d captured %d corrupt record(s) in %s",
+                mode,
+                run_id,
+                table_name,
+                batch_id,
+                corrupt_count,
+                CORRUPT_RECORD_COLUMN,
+            )
+            error_msg = (
+                f"Stream table '{table_name}' batch {batch_id} contains {corrupt_count} "
+                f"corrupt CSV record(s) (fail_on_corrupt=True); aborting write to {target_uri}."
+            )
+        else:
+            logger.warning(
+                "[Bronze][%s] run_id=%s table=%s captured %d corrupt record(s) in %s",
+                mode,
+                run_id,
+                table_name,
+                corrupt_count,
+                CORRUPT_RECORD_COLUMN,
+            )
+            error_msg = (
+                f"Table '{table_name}' contains {corrupt_count} corrupt CSV record(s) "
+                f"(fail_on_corrupt=True); aborting write to {target_uri}."
+            )
+        if fail_on_corrupt:
+            raise ValueError(error_msg)
+
+    return row_count, corrupt_count
+
+
 def _ingest_single_table(
     spark: SparkSession,
     table_name: str,
@@ -190,7 +249,6 @@ def _ingest_single_table(
     fail_on_corrupt: bool = True,
 ) -> tuple[str, int, int, float]:
     from pyspark import StorageLevel
-    from pyspark.sql import functions as F
 
     started_at = time.monotonic()
     schema = _build_all_string_schema(header_cols)
@@ -212,31 +270,15 @@ def _ingest_single_table(
         df = _add_lineage(df, source_file=filename, dataset_version=dataset_version)
         df.persist(StorageLevel.MEMORY_AND_DISK)
 
-        # Reference a real CSV column alongside `_corrupt_record` so Spark's CSV
-        # analyzer allows the aggregation, while computing exact counts in one pass
-        # from the persisted DataFrame without re-reading Parquet from MinIO.
-        stats = df.agg(
-            F.count(F.coalesce(F.col(header_cols[0]), F.lit(""))).alias("row_count"),
-            F.sum(F.when(F.col(CORRUPT_RECORD_COLUMN).isNotNull(), 1).otherwise(0)).alias(
-                "corrupt_count"
-            ),
-        ).collect()[0]
-        row_count = int(stats["row_count"] or 0)
-        corrupt_count = int(stats["corrupt_count"] or 0)
-
-        if corrupt_count > 0:
-            logger.warning(
-                "[Bronze][batch] run_id=%s table=%s captured %d corrupt record(s) in %s",
-                run_id,
-                table_name,
-                corrupt_count,
-                CORRUPT_RECORD_COLUMN,
-            )
-            if fail_on_corrupt:
-                raise ValueError(
-                    f"Table '{table_name}' contains {corrupt_count} corrupt CSV record(s) "
-                    f"(fail_on_corrupt=True); aborting write to {target_uri}."
-                )
+        row_count, corrupt_count = _count_and_validate_corrupt(
+            df,
+            first_col=header_cols[0],
+            table_name=table_name,
+            target_uri=target_uri,
+            run_id=run_id,
+            mode="batch",
+            fail_on_corrupt=fail_on_corrupt,
+        )
 
         df.write.mode("overwrite").parquet(target_uri)
     finally:
@@ -424,33 +466,20 @@ def run_bronze_stream(
     def _write_micro_batch(batch_df: DataFrame, batch_id: int) -> None:
         batch_df.persist(StorageLevel.MEMORY_AND_DISK)
         try:
-            # Reference a real CSV column alongside `_corrupt_record` so Spark's CSV
-            # analyzer allows the aggregation before any Parquet write occurs.
-            stats = batch_df.agg(
-                F.count(F.coalesce(F.col(header_cols[0]), F.lit(""))).alias("row_count"),
-                F.sum(F.when(F.col(CORRUPT_RECORD_COLUMN).isNotNull(), 1).otherwise(0)).alias(
-                    "corrupt_count"
-                ),
-            ).collect()[0]
-            row_count = int(stats["row_count"] or 0)
-            corrupt_count = int(stats["corrupt_count"] or 0)
-
-            if corrupt_count > 0:
-                logger.warning(
-                    "[Bronze][stream] run_id=%s table=%s batch_id=%d captured %d corrupt record(s) in %s",
-                    active_run_id,
-                    table_name,
-                    batch_id,
-                    corrupt_count,
-                    CORRUPT_RECORD_COLUMN,
+            try:
+                row_count, _ = _count_and_validate_corrupt(
+                    batch_df,
+                    first_col=header_cols[0],
+                    table_name=table_name,
+                    target_uri=target_uri,
+                    run_id=active_run_id,
+                    mode="stream",
+                    fail_on_corrupt=fail_on_corrupt,
+                    batch_id=batch_id,
                 )
-                if fail_on_corrupt:
-                    err = ValueError(
-                        f"Stream table '{table_name}' batch {batch_id} contains {corrupt_count} "
-                        f"corrupt CSV record(s) (fail_on_corrupt=True); aborting write to {target_uri}."
-                    )
-                    batch_error.append(err)
-                    raise err
+            except ValueError as err:
+                batch_error.append(err)
+                raise
 
             if row_count > 0:
                 batch_df.write.mode("append").parquet(target_uri)

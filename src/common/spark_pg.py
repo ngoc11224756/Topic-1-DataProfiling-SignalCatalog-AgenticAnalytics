@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 from src.common.config import Settings, get_settings
@@ -16,7 +17,10 @@ def build_spark_configs(settings: Settings) -> dict[str, str]:
     configs: dict[str, str] = {
         "spark.driver.memory": settings.spark_driver_memory,
         "spark.sql.session.timeZone": "UTC",
-        "spark.sql.shuffle.partitions": "8",
+        "spark.sql.shuffle.partitions": str(settings.spark_shuffle_partitions),
+        "spark.sql.adaptive.enabled": "true",
+        "spark.sql.adaptive.coalescePartitions.enabled": "true",
+        "spark.ui.showConsoleProgress": "false",
         # MinIO / S3A configuration
         "spark.hadoop.fs.s3a.endpoint": settings.minio_endpoint,
         "spark.hadoop.fs.s3a.access.key": settings.minio_user,
@@ -63,7 +67,8 @@ def get_spark(
         builder = builder.config(key, value)
 
     spark = builder.getOrCreate()
-    spark.sparkContext.setLogLevel("WARN")
+    spark_log_level = os.getenv("SPARK_LOG_LEVEL", "ERROR").strip().upper()
+    spark.sparkContext.setLogLevel(spark_log_level)
     return spark
 
 

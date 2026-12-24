@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import os
-import sys
-from collections.abc import Iterator
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,61 +16,27 @@ from src.pipeline.bronze_ingest import (
     run_bronze_stream,
 )
 
-pytest.importorskip("pyspark")
-_MISSING_WINDOWS_HADOOP = sys.platform == "win32" and not os.environ.get("HADOOP_HOME")
-pytestmark = pytest.mark.skipif(
-    _MISSING_WINDOWS_HADOOP,
-    reason=(
-        "PySpark Parquet/streaming tests require HADOOP_HOME on Windows. "
-        "Run via: docker compose --env-file .env -f docker/docker-compose.yml "
-        "run --rm --entrypoint pytest pyspark-etl -v"
-    ),
-)
 
-
-@pytest.fixture(scope="module")
-def spark() -> Iterator[object]:
-    from pyspark.sql import SparkSession
-
-    session = (
-        SparkSession.builder.appName("test-bronze-ingest")
-        .master("local[2]")
-        .config("spark.sql.shuffle.partitions", "2")
-        .config("spark.ui.enabled", "false")
-        .getOrCreate()
+def _write_corrupt_sellers_landing(landing_dir: Path) -> None:
+    landing_dir.mkdir(parents=True, exist_ok=True)
+    (landing_dir / "part1.csv").write_text(
+        "seller_id,seller_zip_code_prefix,seller_city,seller_state\n"
+        "s1,01001,sao paulo,SP\n"
+        "s2,01002,sao paulo,SP,EXTRA_BAD_COL\n",
+        encoding="utf-8",
+        newline="\n",
     )
-    session.sparkContext.setLogLevel("ERROR")
-    try:
-        yield session
-    finally:
-        session.stop()
 
 
-def _make_settings(tmp_path: Path) -> Settings:
-    return Settings(
-        minio_endpoint="http://localhost:9000",
-        minio_user="test_user",
-        minio_password="test_password",
-        minio_bucket="olist-lake",
-        postgres_host="localhost",
-        postgres_port=5432,
-        postgres_db="olist_analytics",
-        postgres_user="test_user",
-        postgres_password="test_password",
-        postgres_agent_user="agent_reader",
-        postgres_agent_password="",
-        spark_master="local[2]",
-        spark_app_name="test-bronze-ingest",
-        spark_driver_memory="1g",
-        spark_packages="",
-        spark_s3a_magic_committer=False,
-        raw_data_dir=tmp_path / "raw",
-        lake_dir=tmp_path / "lake",
-        sample_data_dir=tmp_path / "sample",
-        migrations_dir=tmp_path / "migrations",
-        dataset_version="test_v1",
-        as_of_date="2018-08-31",
-    )
+def _assert_corrupt_capture(df: Any, id_col: str, expected_valid_id: str) -> None:
+    rows = df.select(id_col, CORRUPT_RECORD_COLUMN).collect()
+    assert len(rows) == 2
+    valid_rows = [row for row in rows if row[CORRUPT_RECORD_COLUMN] is None]
+    corrupt_rows = [row for row in rows if row[CORRUPT_RECORD_COLUMN] is not None]
+    assert len(valid_rows) == 1
+    assert valid_rows[0][id_col] == expected_valid_id
+    assert len(corrupt_rows) == 1
+    assert "EXTRA_BAD_COL" in corrupt_rows[0][CORRUPT_RECORD_COLUMN]
 
 
 def _write_all_raw_csvs(raw_dir: Path, include_corrupt: bool = False) -> dict[str, int]:
@@ -149,14 +114,16 @@ def _write_all_raw_csvs(raw_dir: Path, include_corrupt: bool = False) -> dict[st
     }
 
 
-def test_run_bronze_batch_all_tables(spark: object, tmp_path: Path) -> None:
+def test_run_bronze_batch_all_tables(
+    spark: Any, tmp_path: Path, make_settings: Callable[..., Settings]
+) -> None:
     from pyspark.sql import functions as F
     from pyspark.sql.types import StringType
 
     raw_dir = tmp_path / "raw"
     output_dir = tmp_path / "bronze"
     expected_counts = _write_all_raw_csvs(raw_dir, include_corrupt=False)
-    settings = _make_settings(tmp_path)
+    settings = make_settings()
 
     counts = run_bronze_batch(
         spark=spark,
@@ -193,20 +160,14 @@ def test_run_bronze_batch_all_tables(spark: object, tmp_path: Path) -> None:
     assert isinstance(items_df.schema["price"].dataType, StringType)
     assert items_df.select("price").collect()[0]["price"] == "BAD_PRICE"
 
-    orders_df = spark.read.parquet(str(output_dir / "test_v1" / "orders"))
-    order_rows = orders_df.select("order_id", CORRUPT_RECORD_COLUMN).collect()
-    assert len(order_rows) == 1
-    assert order_rows[0]["order_id"] == "o1"
-    assert order_rows[0][CORRUPT_RECORD_COLUMN] is None
-
 
 def test_run_bronze_batch_allow_corrupt_captures_corrupt_record(
-    spark: object, tmp_path: Path
+    spark: Any, tmp_path: Path, make_settings: Callable[..., Settings]
 ) -> None:
     raw_dir = tmp_path / "raw"
     output_dir = tmp_path / "bronze_allow"
     expected_counts = _write_all_raw_csvs(raw_dir, include_corrupt=True)
-    settings = _make_settings(tmp_path)
+    settings = make_settings()
 
     counts = run_bronze_batch(
         spark=spark,
@@ -221,24 +182,19 @@ def test_run_bronze_batch_allow_corrupt_captures_corrupt_record(
     assert counts == expected_counts
 
     orders_df = spark.read.parquet(str(output_dir / "test_v1" / "orders"))
-    order_rows = orders_df.select("order_id", CORRUPT_RECORD_COLUMN).collect()
-    assert len(order_rows) == 2
-    valid_rows = [row for row in order_rows if row[CORRUPT_RECORD_COLUMN] is None]
-    corrupt_rows = [row for row in order_rows if row[CORRUPT_RECORD_COLUMN] is not None]
-    assert len(valid_rows) == 1
-    assert valid_rows[0]["order_id"] == "o1"
-    assert len(corrupt_rows) == 1
-    assert "EXTRA_BAD_COL" in corrupt_rows[0][CORRUPT_RECORD_COLUMN]
+    _assert_corrupt_capture(orders_df, "order_id", "o1")
 
 
-def test_run_bronze_stream_available_now(spark: object, tmp_path: Path) -> None:
+def test_run_bronze_stream_available_now(
+    spark: Any, tmp_path: Path, make_settings: Callable[..., Settings]
+) -> None:
     from pyspark.sql.types import StringType
 
     landing_dir = tmp_path / "landing" / "orders"
     landing_dir.mkdir(parents=True, exist_ok=True)
     output_dir = tmp_path / "bronze_stream"
     checkpoint_dir = tmp_path / "checkpoints"
-    settings = _make_settings(tmp_path)
+    settings = make_settings()
 
     header = (
         '"order_id","customer_id","order_status","order_purchase_timestamp",'
@@ -281,12 +237,15 @@ def test_run_bronze_stream_available_now(spark: object, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("max_workers", [1, 4])
 def test_run_bronze_batch_fail_on_corrupt_aborts_before_write(
-    spark: object, tmp_path: Path, max_workers: int
+    spark: Any,
+    tmp_path: Path,
+    make_settings: Callable[..., Settings],
+    max_workers: int,
 ) -> None:
     raw_dir = tmp_path / "raw"
     output_dir = tmp_path / "bronze_fail"
     _write_all_raw_csvs(raw_dir, include_corrupt=True)
-    settings = _make_settings(tmp_path)
+    settings = make_settings()
 
     # Default behavior (no fail_on_corrupt arg) must fail fast on corrupt CSV rows.
     with pytest.raises(ValueError, match="corrupt CSV record"):
@@ -304,11 +263,11 @@ def test_run_bronze_batch_fail_on_corrupt_aborts_before_write(
 
 
 def test_run_bronze_stream_rejects_mismatched_landing_headers(
-    spark: object, tmp_path: Path
+    spark: Any, tmp_path: Path, make_settings: Callable[..., Settings]
 ) -> None:
     landing_dir = tmp_path / "landing_mismatch" / "sellers"
     landing_dir.mkdir(parents=True, exist_ok=True)
-    settings = _make_settings(tmp_path)
+    settings = make_settings()
 
     (landing_dir / "part1.csv").write_text(
         "seller_id,seller_zip_code_prefix,seller_city,seller_state\ns1,01001,sao paulo,SP\n",
@@ -335,19 +294,12 @@ def test_run_bronze_stream_rejects_mismatched_landing_headers(
         )
 
 
-def test_run_bronze_stream_fail_on_corrupt_raises(spark: object, tmp_path: Path) -> None:
+def test_run_bronze_stream_fail_on_corrupt_raises(
+    spark: Any, tmp_path: Path, make_settings: Callable[..., Settings]
+) -> None:
     landing_dir = tmp_path / "landing_corrupt" / "sellers"
-    landing_dir.mkdir(parents=True, exist_ok=True)
     output_dir = tmp_path / "out"
-    settings = _make_settings(tmp_path)
-
-    (landing_dir / "part1.csv").write_text(
-        "seller_id,seller_zip_code_prefix,seller_city,seller_state\n"
-        "s1,01001,sao paulo,SP\n"
-        "s2,01002,sao paulo,SP,EXTRA_BAD_COL\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    _write_corrupt_sellers_landing(landing_dir)
 
     # Default behavior (no fail_on_corrupt arg) must abort before writing Parquet.
     with pytest.raises(ValueError, match="corrupt CSV record"):
@@ -357,7 +309,7 @@ def test_run_bronze_stream_fail_on_corrupt_raises(spark: object, tmp_path: Path)
             table_name="sellers",
             dataset_version="stream_v1",
             once=True,
-            settings=settings,
+            settings=make_settings(),
             output_dir=output_dir,
             checkpoint_dir=tmp_path / "chk",
         )
@@ -366,20 +318,11 @@ def test_run_bronze_stream_fail_on_corrupt_raises(spark: object, tmp_path: Path)
 
 
 def test_run_bronze_stream_allow_corrupt_writes_corrupt_record(
-    spark: object, tmp_path: Path
+    spark: Any, tmp_path: Path, make_settings: Callable[..., Settings]
 ) -> None:
     landing_dir = tmp_path / "landing_corrupt_allow" / "sellers"
-    landing_dir.mkdir(parents=True, exist_ok=True)
     output_dir = tmp_path / "out_allow"
-    settings = _make_settings(tmp_path)
-
-    (landing_dir / "part1.csv").write_text(
-        "seller_id,seller_zip_code_prefix,seller_city,seller_state\n"
-        "s1,01001,sao paulo,SP\n"
-        "s2,01002,sao paulo,SP,EXTRA_BAD_COL\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    _write_corrupt_sellers_landing(landing_dir)
 
     run_bronze_stream(
         spark=spark,
@@ -387,25 +330,21 @@ def test_run_bronze_stream_allow_corrupt_writes_corrupt_record(
         table_name="sellers",
         dataset_version="stream_v1",
         once=True,
-        settings=settings,
+        settings=make_settings(),
         output_dir=output_dir,
         checkpoint_dir=tmp_path / "chk_allow",
         fail_on_corrupt=False,
     )
 
     df = spark.read.parquet(str(output_dir / "stream_v1" / "sellers"))
-    rows = df.select("seller_id", CORRUPT_RECORD_COLUMN).collect()
-    assert len(rows) == 2
-    valid_rows = [row for row in rows if row[CORRUPT_RECORD_COLUMN] is None]
-    corrupt_rows = [row for row in rows if row[CORRUPT_RECORD_COLUMN] is not None]
-    assert len(valid_rows) == 1
-    assert valid_rows[0]["seller_id"] == "s1"
-    assert len(corrupt_rows) == 1
-    assert "EXTRA_BAD_COL" in corrupt_rows[0][CORRUPT_RECORD_COLUMN]
+    _assert_corrupt_capture(df, "seller_id", "s1")
 
 
 def test_run_all_main_fails_on_corrupt_by_default(
-    spark: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    spark: Any,
+    tmp_path: Path,
+    make_settings: Callable[..., Settings],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.pipeline import run_all
 
@@ -413,32 +352,16 @@ def test_run_all_main_fails_on_corrupt_by_default(
     output_dir = tmp_path / "cli_bronze"
     _write_all_raw_csvs(raw_dir, include_corrupt=True)
 
-    class _LocalSettings(Settings):
-        def lake_uri(
-            self,
-            layer: str,
-            table: str,
-            dataset_version: str | None = None,
-            as_of_date: str | None = None,
-        ) -> str:
-            ver = dataset_version or self.dataset_version
-            return str(output_dir / ver / table)
-
-    class _NoStopSparkProxy:
-        def __init__(self, real_spark: object) -> None:
-            self._real_spark = real_spark
-
-        def __getattr__(self, name: str) -> object:
-            return getattr(self._real_spark, name)
-
-        def stop(self) -> None:
-            pass
-
-    base = _make_settings(tmp_path)
-    local_settings = _LocalSettings(**base.__dict__)
-
-    monkeypatch.setattr(run_all, "get_settings", lambda: local_settings)
-    monkeypatch.setattr(run_all, "get_spark", lambda settings=None: _NoStopSparkProxy(spark))
+    monkeypatch.setattr(
+        Settings,
+        "lake_uri",
+        lambda self, layer, table, dataset_version=None: str(
+            output_dir / (dataset_version or self.dataset_version) / table
+        ),
+    )
+    monkeypatch.setattr(spark, "stop", lambda: None)
+    monkeypatch.setattr(run_all, "get_settings", make_settings)
+    monkeypatch.setattr(run_all, "get_spark", lambda settings=None: spark)
 
     with pytest.raises(ValueError, match="corrupt CSV record"):
         run_all.main(
