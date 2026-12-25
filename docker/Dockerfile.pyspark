@@ -11,8 +11,12 @@ RUN ln -sf "$(which python3)" /usr/local/bin/python && \
 
 WORKDIR /app
 
-# Install only lightweight non-Spark dependencies (Spark + Java + PySpark are already in base image)
+# Install core + ETL + test dependencies (kept in sync with pyproject.toml;
+# Spark + Java + PySpark are already in base image)
 RUN pip install --no-cache-dir \
+    "pandas>=2.0.0,<3.0.0" \
+    "numpy>=1.26.0,<2.4.0" \
+    "pyarrow>=15.0.0" \
     "python-dotenv>=1.0.0" \
     "psycopg[binary]>=3.2.0" \
     "sqlalchemy>=2.0.0" \
