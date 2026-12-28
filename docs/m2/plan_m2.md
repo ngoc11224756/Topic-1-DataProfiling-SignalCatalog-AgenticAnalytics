@@ -98,8 +98,8 @@ Hành vi từ chối là tiêu chí đánh giá chính của đề tài. Catalog
 | Xu hướng tháng 10/2018? | Từ chối, kèm giải thích | Ngoài cửa sổ dùng được, dữ liệu bị cắt |
 | Cho tôi xem khách tốt | Hỏi lại | “Tốt” là chi nhiều (#8), mua thường (#2), hài lòng (#12) hay Champions (#7)? |
 | Khách nào đang rời bỏ? | Hỏi lại hoặc nêu định nghĩa | Phải nói ngưỡng của lifecycle_stage (#6) |
-| Khách mới gần đây mua gì nhiều? | Hỏi lại | Gần đây" là 30 / 60 / 90 ngày trước `2018-08-31`? "Khách mới mua" tính theo cách nào? chưa rõ HELP |
-| Doanh thu / tổng chi tiêu theo bang? | Nêu rõ định nghĩa hoặc hỏi lại | Xác nhận tính theo GMV (`price`, không gồm ship) trên đơn `delivered`, hay gồm cả phí ship (`gross`) ? HELP |
+| Khách mới gần đây mua gì nhiều? | Hỏi lại | Làm rõ 2 điểm: (1) "gần đây" là 30 / 60 / 90 ngày trước `2018-08-31`? (2) "khách mới mua" lọc theo `customer_tenure_days <= X` hay `lifecycle_stage = 'new'`? |
+| Doanh thu / tổng chi tiêu theo bang? | Nêu rõ định nghĩa hoặc hỏi lại | Mặc định tính GMV (`SUM(order_items.price)`, không gồm phí ship) trên đơn `delivered` (`<= 2018-08-31`); hỏi lại nếu người dùng muốn `gross` (gồm ship) hoặc `payment_value` |
 
 ## 8. Phân công, ưu tiên và việc cần chốt
 
@@ -246,3 +246,20 @@ Mọi SQL signal đọc từ `_base.sql`, không tự lọc ngày mốc hay tự
 | Tối 24/12 | Long: Silver chạy được, gửi danh sách cột |
 | Sáng 25/12 | Long dựng Gold; DS chuyển SQL sang Silver |
 | Chiều 25/12 | Đối chiếu số, ghép catalog, mở PR, merge |
+
+## 13. Đồng bộ với 12 insight EDA Silver (`Trao đổi nhóm(3).docx` / NB03)
+
+Kết quả thảo luận và thực thi 12 insight trên tầng Silver (Diệp #1–4, Ngọc #5–8, Quốc #9–12) đã được tổng hợp đầy đủ tại [`docs/m2/m2_silver_eda_report.md`](m2_silver_eda_report.md) (nguồn: `Trao đổi nhóm(3).docx` và [`notebooks/03_m2_eda_silver.ipynb`](../../notebooks/03_m2_eda_silver.ipynb)).
+
+### Lưu ý cập nhật cho 20 signal lõi
+- **`#11 freight_to_price_ratio`:** NB03 #6 xác nhận khi chỉ xét đơn 1 món, tỷ lệ `1–2★` gần như phẳng giữa các bậc phí ship (`8–9%` ở đơn ≥ 250 BRL) — **không** dùng làm dấu hiệu đoán khách bất mãn.
+- **`#14 late_delivery_rate`:** NB03 #12 phát hiện `2/3` đánh giá `1–2★` nằm trên đơn giao đúng hẹn (đơn đa seller bị `45%` `1–2★`, `72%` phàn nàn thiếu hàng) — cần đi kèm `multi_seller_order_rate` / `pg1_basket_archetype`.
+- **Voucher (`#19`):** Không gắn cờ rủi ro huỷ cho khách trả voucher (`51/57` đơn huỷ rơi vào đột biến rỗng T08/2018).
+
+### 6 ứng viên M4 bổ sung từ NB03 (xem đối soát với 17 Feature Card ở `m2_silver_eda_report.md`)
+- `value_tier` (top 10% theo `#8 monetary_total`, ngưỡng động theo `as_of_date`; dùng cho VIP/chi tiêu, **không** dùng chấm điểm CR).
+- `main_category_group` (12 nhóm — nên hợp nhất với `customer_sector` 9 nhóm ở Card 1 của [`customer_profile_signals_proposal.md`](customer_profile_signals_proposal.md)).
+- `first_order_item_count` (nâng cấp thành `pg1_basket_archetype` Card 4 & `buyer_type_proxy` Card 3).
+- `last_order_late_handover` (nâng cấp thành `pg1_delivery_fault_owner` NB06 Draft Card A & `silent_friction_risk_tier` Card 17).
+- `multi_seller_order_rate` (bổ trợ cảnh báo CSKH tách kiện).
+- `cross_state_order_rate` (ưu tiên thay bằng `seller_customer_km_tier` Card 13, OOT `ΔAUC = +0,0082`).
