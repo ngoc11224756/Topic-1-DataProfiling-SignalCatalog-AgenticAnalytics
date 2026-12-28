@@ -1,0 +1,3292 @@
+{
+  "meta": {
+    "source_mode": "raw_csv_silver_parity",
+    "as_of_date": "2018-08-31",
+    "window_start": "2017-01-01",
+    "title_form_launch_date": "2018-04-26",
+    "total_reviews": 99224,
+    "unique_orders_reviewed": 98673,
+    "unique_review_ids": 98410,
+    "has_msg_n": 40826,
+    "has_msg_pct": 41.145287,
+    "has_title_n": 11478,
+    "has_title_pct": 11.567766,
+    "has_any_txt_n": 42567,
+    "has_any_txt_pct": 42.899903,
+    "usable_window_reviews": 98184,
+    "canonical_usable_orders": 97638,
+    "canonical_1_2_orders": 14299,
+    "canonical_4_5_orders": 75288,
+    "canonical_4_5_vocal_orders": 27459,
+    "pg1_delivered_customers": 93039,
+    "c180_deliv_n": 52333,
+    "c180_deliv_rate_pct": 1.794279,
+    "c180_rev_n": 52146,
+    "c180_rev_rate_pct": 1.685652,
+    "c90_deliv_n": 73081,
+    "c90_deliv_rate_pct": 1.122043,
+    "c90_rev_n": 72812,
+    "c90_rev_rate_pct": 0.995715,
+    "cohort_diff_vs_nb05": {
+      "nb05_pg1_customers": 93040,
+      "nb06_pg1_customers": 93039,
+      "diff_customers": 1,
+      "diff_order_status": "canceled",
+      "diff_purchase_date": "2018-02-19",
+      "diff_delivered_date": "2018-03-21",
+      "diff_gmv_brl": 29.99,
+      "impact_note": "1 has_status_date_conflict canceled row delivered 2018-03-21 (> 180d cutoff 2018-03-04); 180d cohorts are identical and 90d differs by 1 non-repeating customer."
+    }
+  },
+  "star_anatomy": [
+    {
+      "review_score": 1,
+      "n": 11424,
+      "share_pct": 11.513344,
+      "has_msg_pct": 76.488095,
+      "has_title_pct": 16.342787,
+      "has_any_txt_pct": 77.232143,
+      "med_txt_len": 89.0,
+      "undelivered_pct": 17.664566,
+      "premature_survey_pct": 27.809874,
+      "late_deliv_pct": 30.147059
+    },
+    {
+      "review_score": 2,
+      "n": 3151,
+      "share_pct": 3.175643,
+      "has_msg_pct": 68.041891,
+      "has_title_pct": 15.011108,
+      "has_any_txt_pct": 68.676611,
+      "med_txt_len": 87.5,
+      "undelivered_pct": 6.664551,
+      "premature_survey_pct": 14.820692,
+      "late_deliv_pct": 17.645192
+    },
+    {
+      "review_score": 3,
+      "n": 8179,
+      "share_pct": 8.242965,
+      "has_msg_pct": 43.36716,
+      "has_title_pct": 10.013449,
+      "has_any_txt_pct": 44.443086,
+      "med_txt_len": 69.0,
+      "undelivered_pct": 2.665363,
+      "premature_survey_pct": 5.92982,
+      "late_deliv_pct": 8.521824
+    },
+    {
+      "review_score": 4,
+      "n": 19142,
+      "share_pct": 19.291704,
+      "has_msg_pct": 30.978999,
+      "has_title_pct": 8.985477,
+      "has_any_txt_pct": 32.603699,
+      "med_txt_len": 45.0,
+      "undelivered_pct": 0.809738,
+      "premature_survey_pct": 1.812768,
+      "late_deliv_pct": 3.406123
+    },
+    {
+      "review_score": 5,
+      "n": 57328,
+      "share_pct": 57.776344,
+      "has_msg_pct": 35.701577,
+      "has_title_pct": 11.510955,
+      "has_any_txt_pct": 37.859336,
+      "med_txt_len": 41.0,
+      "undelivered_pct": 0.457019,
+      "premature_survey_pct": 1.133826,
+      "late_deliv_pct": 1.849009
+    }
+  ],
+  "traps": {
+    "trap1_premature_undelivered": {
+      "all_mean_score": 4.086421,
+      "all_1_2_pct": 14.688987,
+      "deliv_mean_score": 4.155717,
+      "deliv_1_2_pct": 12.813275,
+      "deliv_excl_premature_mean_score": 4.277361,
+      "deliv_excl_premature_1_2_pct": 9.539102,
+      "premature_n": 5126,
+      "premature_mean_score": 1.990636,
+      "premature_1_2_n": 3644,
+      "premature_share_of_all_deliv_1_2_pct": 29.513242,
+      "premature_is_actually_late_pct": 93.191572,
+      "undelivered_n": 2863,
+      "undelivered_mean_score": 1.754104,
+      "undelivered_1_2_pct": 77.820468,
+      "undelivered_status_breakdown": {
+        "shipped": 1043,
+        "canceled": 609,
+        "unavailable": 597,
+        "invoiced": 313,
+        "processing": 296,
+        "created": 3,
+        "approved": 2
+      }
+    },
+    "trap2_title_launch_drift": {
+      "title_form_launch_date": "2018-04-26",
+      "pre_n": 68466,
+      "pre_has_title_pct": 0.0,
+      "pre_has_msg_pct": 41.741886,
+      "post_n": 29718,
+      "post_has_title_pct": 37.650582,
+      "post_has_msg_pct": 39.450838,
+      "monthly": [
+        {
+          "ans_month": "2017-01",
+          "n": 198,
+          "has_msg_pct": 53.030303,
+          "has_title_pct": 0.0,
+          "mean_score": 4.39899,
+          "late_deliv_pct": 0.0,
+          "premature_pct": 1.010101
+        },
+        {
+          "ans_month": "2017-02",
+          "n": 1367,
+          "has_msg_pct": 41.331383,
+          "has_title_pct": 0.0,
+          "mean_score": 4.293343,
+          "late_deliv_pct": 0.585223,
+          "premature_pct": 1.02414
+        },
+        {
+          "ans_month": "2017-03",
+          "n": 2331,
+          "has_msg_pct": 43.843844,
+          "has_title_pct": 0.0,
+          "mean_score": 4.028743,
+          "late_deliv_pct": 2.831403,
+          "premature_pct": 2.702703
+        },
+        {
+          "ans_month": "2017-04",
+          "n": 2123,
+          "has_msg_pct": 43.853038,
+          "has_title_pct": 0.0,
+          "mean_score": 4.049929,
+          "late_deliv_pct": 3.768252,
+          "premature_pct": 3.57984
+        },
+        {
+          "ans_month": "2017-05",
+          "n": 3547,
+          "has_msg_pct": 41.246123,
+          "has_title_pct": 0.0,
+          "mean_score": 4.085424,
+          "late_deliv_pct": 5.243868,
+          "premature_pct": 4.087962
+        },
+        {
+          "ans_month": "2017-06",
+          "n": 3446,
+          "has_msg_pct": 41.555427,
+          "has_title_pct": 0.0,
+          "mean_score": 4.12159,
+          "late_deliv_pct": 2.553685,
+          "premature_pct": 2.611724
+        },
+        {
+          "ans_month": "2017-07",
+          "n": 3582,
+          "has_msg_pct": 42.573981,
+          "has_title_pct": 0.0,
+          "mean_score": 4.177275,
+          "late_deliv_pct": 2.763819,
+          "premature_pct": 2.345059
+        },
+        {
+          "ans_month": "2017-08",
+          "n": 4357,
+          "has_msg_pct": 41.771861,
+          "has_title_pct": 0.0,
+          "mean_score": 4.224007,
+          "late_deliv_pct": 2.524673,
+          "premature_pct": 2.547625
+        },
+        {
+          "ans_month": "2017-09",
+          "n": 4150,
+          "has_msg_pct": 40.771084,
+          "has_title_pct": 0.0,
+          "mean_score": 4.195181,
+          "late_deliv_pct": 2.939759,
+          "premature_pct": 2.86747
+        },
+        {
+          "ans_month": "2017-10",
+          "n": 4542,
+          "has_msg_pct": 41.303391,
+          "has_title_pct": 0.0,
+          "mean_score": 4.18384,
+          "late_deliv_pct": 3.852928,
+          "premature_pct": 3.126376
+        },
+        {
+          "ans_month": "2017-11",
+          "n": 4632,
+          "has_msg_pct": 40.803109,
+          "has_title_pct": 0.0,
+          "mean_score": 4.110751,
+          "late_deliv_pct": 4.015544,
+          "premature_pct": 3.216753
+        },
+        {
+          "ans_month": "2017-12",
+          "n": 7794,
+          "has_msg_pct": 40.415704,
+          "has_title_pct": 0.0,
+          "mean_score": 3.947011,
+          "late_deliv_pct": 10.508083,
+          "premature_pct": 8.442392
+        },
+        {
+          "ans_month": "2018-01",
+          "n": 6272,
+          "has_msg_pct": 41.390306,
+          "has_title_pct": 0.0,
+          "mean_score": 4.042251,
+          "late_deliv_pct": 7.03125,
+          "premature_pct": 5.404974
+        },
+        {
+          "ans_month": "2018-02",
+          "n": 6096,
+          "has_msg_pct": 42.043963,
+          "has_title_pct": 0.0,
+          "mean_score": 4.013451,
+          "late_deliv_pct": 6.118766,
+          "premature_pct": 5.347769
+        },
+        {
+          "ans_month": "2018-03",
+          "n": 7655,
+          "has_msg_pct": 42.664925,
+          "has_title_pct": 0.0,
+          "mean_score": 3.768387,
+          "late_deliv_pct": 15.806662,
+          "premature_pct": 13.350751
+        },
+        {
+          "ans_month": "2018-04",
+          "n": 7617,
+          "has_msg_pct": 42.168833,
+          "has_title_pct": 5.789681,
+          "mean_score": 3.884206,
+          "late_deliv_pct": 14.047525,
+          "premature_pct": 11.093606
+        },
+        {
+          "ans_month": "2018-05",
+          "n": 7515,
+          "has_msg_pct": 39.893546,
+          "has_title_pct": 38.443114,
+          "mean_score": 4.196673,
+          "late_deliv_pct": 4.018629,
+          "premature_pct": 3.060546
+        },
+        {
+          "ans_month": "2018-06",
+          "n": 6365,
+          "has_msg_pct": 39.638649,
+          "has_title_pct": 38.130401,
+          "mean_score": 4.175805,
+          "late_deliv_pct": 6.347211,
+          "premature_pct": 4.336214
+        },
+        {
+          "ans_month": "2018-07",
+          "n": 5822,
+          "has_msg_pct": 38.904157,
+          "has_title_pct": 38.096874,
+          "mean_score": 4.290278,
+          "late_deliv_pct": 1.751975,
+          "premature_pct": 1.528684
+        },
+        {
+          "ans_month": "2018-08",
+          "n": 8773,
+          "has_msg_pct": 38.857859,
+          "has_title_pct": 36.635131,
+          "mean_score": 4.219651,
+          "late_deliv_pct": 6.14385,
+          "premature_pct": 3.613359
+        }
+      ]
+    },
+    "trap3_multi_entity_ambiguity": {
+      "single_product_n": 95227,
+      "multi_product_n": 3238,
+      "multi_product_pct": 3.263323,
+      "single_product_mean_score": 4.130121,
+      "multi_product_mean_score": 3.35454,
+      "multi_product_1_2_pct": 34.311303,
+      "single_product_1_2_pct": 13.506674,
+      "single_seller_n": 97187,
+      "multi_seller_n": 1278,
+      "multi_seller_pct": 1.287995,
+      "single_seller_mean_score": 4.121055,
+      "multi_seller_mean_score": 2.85446,
+      "multi_seller_1_2_pct": 47.41784,
+      "single_seller_1_2_pct": 13.753897
+    },
+    "trap4_multi_review_and_paradox": {
+      "multi_review_orders_total": 547,
+      "upgraded_n": 88,
+      "same_n": 346,
+      "downgraded_n": 113,
+      "first_mean_score": 4.100548,
+      "last_mean_score": 3.95064,
+      "median_gap_days": 2.482512,
+      "valid_only_multi_orders": 544,
+      "valid_only_upgraded": 86,
+      "valid_only_same": 346,
+      "valid_only_downgraded": 112,
+      "upgrade_examples": [
+        {
+          "first_score": 3,
+          "last_score": 4,
+          "gap_days": 7.3,
+          "first_msg": "Eu ainda não recebi o produto para avaliviar a nota",
+          "last_msg": "Bom"
+        },
+        {
+          "first_score": 1,
+          "last_score": 5,
+          "gap_days": 1.2,
+          "first_msg": "Na foto o produto e um e Na hora que o produto chegou e totalmente diferente .",
+          "last_msg": "Bom amei o produto"
+        },
+        {
+          "first_score": 2,
+          "last_score": 4,
+          "gap_days": 8.1,
+          "first_msg": "Demorou para entregar",
+          "last_msg": "Foi entregue no prazo."
+        }
+      ],
+      "downgrade_examples": [
+        {
+          "first_score": 3,
+          "last_score": 1,
+          "gap_days": 8.1,
+          "first_msg": "UM DOS PRODUTOS (ENTREGA02) COMPRADOS NESTE PEDIDO NAO RECEBI AINDA E OUTRO (ENTREGA01) RECEBI EMAIL QUE ESTA ...",
+          "last_msg": "ja reclamei varias vezes e ate hoje não sei onde foi parar o produto que comprei. quero cancelar esta compra e..."
+        },
+        {
+          "first_score": 5,
+          "last_score": 3,
+          "gap_days": 28.6,
+          "first_msg": "Tudo ocorreu de forma eficiente",
+          "last_msg": "Comprei outros produtos na loja e chegaram e um deles não chegou. Estou aguardando."
+        },
+        {
+          "first_score": 4,
+          "last_score": 1,
+          "gap_days": 1.5,
+          "first_msg": "Atraso na entrega.",
+          "last_msg": "O produto veio embalado apenas por um frágil envelope, o que ocasionou o fato da caixa do cartucho ficar total..."
+        }
+      ],
+      "paradox_5star_complaint_n": 177,
+      "paradox_5star_pct_of_vocal_5star": 0.825829,
+      "paradox_1star_pure_praise_n": 60,
+      "paradox_1star_pct_of_vocal_1star": 0.691802,
+      "paradox_5star_examples": [
+        "excelente | achei a entrega muito rapida, comprei no mesmo dia um celular nas lannister e ainda nao chegou, a capa chegou primeiro. foi exce...",
+        "| A entrega foi rápida, o produto superou as minhas expectativas, pena que o recarregador de baterias veio com um pequeno defeito de fabrica...",
+        "| esta faltando o outro cor dourado, quando chegara?",
+        "Excelente Fornecedor | Recebi o produto antes do prazo e com um defeito ocasionado pelo transporte. Contudo, o fornecedor foi super atencios...",
+        "| O filtro chegou quebrado mas o vendedor foi muito atencioso e prontamente enviou outro. Recomendo a loja."
+      ],
+      "paradox_1star_examples": [
+        "| Produto recebido antes do prazo estabelecido e de acordo com o que foi solicitado.",
+        "| Quando inciei com as lojas lannister achei otimo, mais devido a falta de consideração nesta ultima compra que realizei fico muito triste c...",
+        "| Otimo",
+        "| Entrega antes do prazo, o problema é que o scanner está com algum problema, pois não consigo conectar meu celular que é um moto G4 play, n...",
+        "| Recebi o produto antes do prazo, ok. Porem o produto veio cheio de avarias, arranhões em várias partes, descascado, e a parte de encaixar ..."
+      ]
+    }
+  },
+  "nlp_discovery": {
+    "negative_1_2": {
+      "n_docs": 10813,
+      "top_ngrams": [
+        {
+          "ngram": "nao recebi",
+          "mean_tfidf": 0.066151
+        },
+        {
+          "ngram": "recebi produto",
+          "mean_tfidf": 0.04604
+        },
+        {
+          "ngram": "produto nao",
+          "mean_tfidf": 0.039634
+        },
+        {
+          "ngram": "nao recebi produto",
+          "mean_tfidf": 0.037722
+        },
+        {
+          "ngram": "ainda nao",
+          "mean_tfidf": 0.031365
+        },
+        {
+          "ngram": "nao entregue",
+          "mean_tfidf": 0.025417
+        },
+        {
+          "ngram": "nao chegou",
+          "mean_tfidf": 0.024598
+        },
+        {
+          "ngram": "nao recomendo",
+          "mean_tfidf": 0.021175
+        },
+        {
+          "ngram": "ainda nao recebi",
+          "mean_tfidf": 0.019349
+        },
+        {
+          "ngram": "produto veio",
+          "mean_tfidf": 0.017101
+        },
+        {
+          "ngram": "nao gostei",
+          "mean_tfidf": 0.014107
+        },
+        {
+          "ngram": "produto nao entregue",
+          "mean_tfidf": 0.0141
+        },
+        {
+          "ngram": "nota fiscal",
+          "mean_tfidf": 0.013409
+        },
+        {
+          "ngram": "so recebi",
+          "mean_tfidf": 0.012908
+        },
+        {
+          "ngram": "recebi apenas",
+          "mean_tfidf": 0.012672
+        },
+        {
+          "ngram": "prazo entrega",
+          "mean_tfidf": 0.012623
+        },
+        {
+          "ngram": "comprei produto",
+          "mean_tfidf": 0.011445
+        },
+        {
+          "ngram": "produto entregue",
+          "mean_tfidf": 0.010567
+        },
+        {
+          "ngram": "produto chegou",
+          "mean_tfidf": 0.010069
+        },
+        {
+          "ngram": "nao veio",
+          "mean_tfidf": 0.00997
+        }
+      ],
+      "nmf_topics": [
+        {
+          "topic_id": 0,
+          "n_docs": 1035,
+          "share_pct": 9.571812,
+          "top_terms": [
+            "nao recebi",
+            "recebi",
+            "recebi produto",
+            "nao",
+            "produto",
+            "momento",
+            "momento nao",
+            "nem",
+            "produto nem",
+            "hoje"
+          ],
+          "representative_snippet": "não recebi o produto"
+        },
+        {
+          "topic_id": 1,
+          "n_docs": 736,
+          "share_pct": 6.806622,
+          "top_terms": [
+            "entregue",
+            "nao entregue",
+            "produto nao",
+            "produto",
+            "nao",
+            "produto entregue",
+            "entregue produto",
+            "entregue nao",
+            "momento",
+            "entregue prazo"
+          ],
+          "representative_snippet": "Produto não entregue"
+        },
+        {
+          "topic_id": 2,
+          "n_docs": 1537,
+          "share_pct": 14.214372,
+          "top_terms": [
+            "veio",
+            "produto",
+            "produto veio",
+            "defeito",
+            "errado",
+            "veio defeito",
+            "nao veio",
+            "veio errado",
+            "diferente",
+            "pedi"
+          ],
+          "representative_snippet": "Produto veio com lacre violado"
+        },
+        {
+          "topic_id": 3,
+          "n_docs": 734,
+          "share_pct": 6.788125,
+          "top_terms": [
+            "chegou",
+            "nao chegou",
+            "produto",
+            "nao",
+            "produto nao",
+            "produto chegou",
+            "chegou produto",
+            "chegou ainda",
+            "chegou prazo",
+            "prazo"
+          ],
+          "representative_snippet": "nao chegou os livros, chegou suplementos e continua chegando suplementos."
+        },
+        {
+          "topic_id": 4,
+          "n_docs": 1737,
+          "share_pct": 16.063997,
+          "top_terms": [
+            "comprei",
+            "so",
+            "dois",
+            "recebi",
+            "apenas",
+            "so recebi",
+            "produtos",
+            "comprei dois",
+            "duas",
+            "recebi apenas"
+          ],
+          "representative_snippet": "Comprei dois lustres e so recebi um"
+        },
+        {
+          "topic_id": 5,
+          "n_docs": 727,
+          "share_pct": 6.723389,
+          "top_terms": [
+            "ainda",
+            "ainda nao",
+            "produto ainda",
+            "nao",
+            "nao recebi",
+            "aguardando",
+            "avaliar",
+            "recebi ainda",
+            "ainda aguardando",
+            "posso"
+          ],
+          "representative_snippet": "Ainda nao rrecebi"
+        },
+        {
+          "topic_id": 6,
+          "n_docs": 1372,
+          "share_pct": 12.688431,
+          "top_terms": [
+            "entrega",
+            "prazo",
+            "prazo entrega",
+            "demora",
+            "demora entrega",
+            "atraso",
+            "entrega produto",
+            "entrega nao",
+            "passou",
+            "atraso entrega"
+          ],
+          "representative_snippet": "Atrasou na entrega |"
+        },
+        {
+          "topic_id": 7,
+          "n_docs": 2935,
+          "share_pct": 27.143253,
+          "top_terms": [
+            "nao",
+            "recomendo",
+            "nao recomendo",
+            "gostei",
+            "nao gostei",
+            "loja",
+            "qualidade",
+            "pessima",
+            "compra",
+            "produto"
+          ],
+          "representative_snippet": "As franjas são curtas e o Cabo não para esticado se apertar a rosca plastica depois não consegue desenroscar .Não gostei..."
+        }
+      ]
+    },
+    "positive_4_5": {
+      "n_docs": 27595,
+      "top_ngrams": [
+        {
+          "ngram": "chegou prazo",
+          "mean_tfidf": 0.02622
+        },
+        {
+          "ngram": "super recomendo",
+          "mean_tfidf": 0.022337
+        },
+        {
+          "ngram": "entrega rapida",
+          "mean_tfidf": 0.020512
+        },
+        {
+          "ngram": "otimo produto",
+          "mean_tfidf": 0.018799
+        },
+        {
+          "ngram": "entregue prazo",
+          "mean_tfidf": 0.017802
+        },
+        {
+          "ngram": "produto chegou",
+          "mean_tfidf": 0.01765
+        },
+        {
+          "ngram": "produto entregue",
+          "mean_tfidf": 0.016198
+        },
+        {
+          "ngram": "produto bom",
+          "mean_tfidf": 0.015161
+        },
+        {
+          "ngram": "entrega prazo",
+          "mean_tfidf": 0.013669
+        },
+        {
+          "ngram": "dentro prazo",
+          "mean_tfidf": 0.013022
+        },
+        {
+          "ngram": "bom produto",
+          "mean_tfidf": 0.012144
+        },
+        {
+          "ngram": "otima qualidade",
+          "mean_tfidf": 0.00945
+        },
+        {
+          "ngram": "recebi produto",
+          "mean_tfidf": 0.008789
+        },
+        {
+          "ngram": "produto entregue prazo",
+          "mean_tfidf": 0.008716
+        },
+        {
+          "ngram": "produto chegou prazo",
+          "mean_tfidf": 0.008273
+        },
+        {
+          "ngram": "excelente produto",
+          "mean_tfidf": 0.008213
+        },
+        {
+          "ngram": "boa qualidade",
+          "mean_tfidf": 0.007884
+        },
+        {
+          "ngram": "produto excelente",
+          "mean_tfidf": 0.007831
+        },
+        {
+          "ngram": "recomendo produto",
+          "mean_tfidf": 0.007468
+        },
+        {
+          "ngram": "prazo entrega",
+          "mean_tfidf": 0.00742
+        }
+      ],
+      "nmf_topics": [
+        {
+          "topic_id": 0,
+          "n_docs": 3112,
+          "share_pct": 11.277405,
+          "top_terms": [
+            "bom",
+            "produto bom",
+            "bom produto",
+            "produto",
+            "bom bom",
+            "bom recomendo",
+            "bom entrega",
+            "recomendo bom",
+            "bom chegou",
+            "bom atendimento"
+          ],
+          "representative_snippet": "Muito bom"
+        },
+        {
+          "topic_id": 1,
+          "n_docs": 2106,
+          "share_pct": 7.631817,
+          "top_terms": [
+            "recomendo",
+            "super recomendo",
+            "super",
+            "recomendo produto",
+            "bom recomendo",
+            "loja",
+            "recomendo loja",
+            "prazo recomendo",
+            "recomendo bom",
+            "produto recomendo"
+          ],
+          "representative_snippet": "Recomendo |"
+        },
+        {
+          "topic_id": 2,
+          "n_docs": 2451,
+          "share_pct": 8.882044,
+          "top_terms": [
+            "otimo",
+            "otimo produto",
+            "produto",
+            "produto otimo",
+            "otimo otimo",
+            "recomendo otimo",
+            "otimo atendimento",
+            "atendimento",
+            "otimo bom",
+            "otimo vendedor"
+          ],
+          "representative_snippet": "Ótimo | Gastei muito"
+        },
+        {
+          "topic_id": 3,
+          "n_docs": 4238,
+          "share_pct": 15.357855,
+          "top_terms": [
+            "chegou",
+            "chegou prazo",
+            "prazo",
+            "produto chegou",
+            "produto",
+            "previsto",
+            "rapido",
+            "chegou rapido",
+            "perfeito",
+            "bom chegou"
+          ],
+          "representative_snippet": "Produto chegou antes do prazo!"
+        },
+        {
+          "topic_id": 4,
+          "n_docs": 1776,
+          "share_pct": 6.435949,
+          "top_terms": [
+            "excelente",
+            "excelente produto",
+            "produto excelente",
+            "produto",
+            "excelente qualidade",
+            "atendimento",
+            "excelente recomendo",
+            "excelente excelente",
+            "excelente atendimento",
+            "prazo excelente"
+          ],
+          "representative_snippet": "excelente foi"
+        },
+        {
+          "topic_id": 5,
+          "n_docs": 3839,
+          "share_pct": 13.911941,
+          "top_terms": [
+            "entrega",
+            "rapida",
+            "entrega rapida",
+            "entrega prazo",
+            "super",
+            "entrega super",
+            "super rapida",
+            "rapida produto",
+            "produto",
+            "produto entrega"
+          ],
+          "representative_snippet": "ENTREGA | ENTREGA BEM RÁPIDA!"
+        },
+        {
+          "topic_id": 6,
+          "n_docs": 4313,
+          "share_pct": 15.629643,
+          "top_terms": [
+            "entregue",
+            "entregue prazo",
+            "prazo",
+            "produto entregue",
+            "produto",
+            "dentro",
+            "dentro prazo",
+            "entregue dentro",
+            "ok",
+            "recebi"
+          ],
+          "representative_snippet": "O produto foi entregue no prazo."
+        },
+        {
+          "topic_id": 7,
+          "n_docs": 5760,
+          "share_pct": 20.873347,
+          "top_terms": [
+            "otima",
+            "boa",
+            "qualidade",
+            "gostei",
+            "produto",
+            "otima qualidade",
+            "produto otima",
+            "boa qualidade",
+            "loja",
+            "produto boa"
+          ],
+          "representative_snippet": "Fronha boa | Ótima qualidade"
+        }
+      ]
+    }
+  },
+  "taxonomy": {
+    "coverage": {
+      "vocal_total_n": 41998,
+      "vocal_1_2_n": 10813,
+      "vocal_1_2_neg_coverage_pct": 77.240359,
+      "vocal_1_2_pos_only_pct": 2.746694,
+      "vocal_4_5_n": 27595,
+      "vocal_4_5_pos_coverage_pct": 80.474724,
+      "vocal_4_5_neg_only_pct": 4.221779,
+      "vocal_3_n": 3590,
+      "vocal_3_mixed_pct": 9.108635,
+      "mixed_all_vocal_n": 1698,
+      "mixed_all_vocal_pct": 4.04305
+    },
+    "aspect_stats": [
+      {
+        "aspect": "neg_not_received_delay",
+        "polarity": "negative",
+        "total_hits": 6636,
+        "pct_of_vocal": 15.800752,
+        "hits_1_2": 4606,
+        "hits_3": 842,
+        "hits_4_5": 1188,
+        "mean_score": 1.984931
+      },
+      {
+        "aspect": "neg_missing_partial_item",
+        "polarity": "negative",
+        "total_hits": 1816,
+        "pct_of_vocal": 4.324015,
+        "hits_1_2": 1282,
+        "hits_3": 304,
+        "hits_4_5": 230,
+        "mean_score": 1.915198
+      },
+      {
+        "aspect": "neg_product_defect_broken",
+        "polarity": "negative",
+        "total_hits": 2006,
+        "pct_of_vocal": 4.776418,
+        "hits_1_2": 1351,
+        "hits_3": 326,
+        "hits_4_5": 329,
+        "mean_score": 2.034895
+      },
+      {
+        "aspect": "neg_wrong_different_fake",
+        "polarity": "negative",
+        "total_hits": 1514,
+        "pct_of_vocal": 3.604934,
+        "hits_1_2": 1074,
+        "hits_3": 224,
+        "hits_4_5": 216,
+        "mean_score": 1.915456
+      },
+      {
+        "aspect": "neg_packaging_damage",
+        "polarity": "negative",
+        "total_hits": 125,
+        "pct_of_vocal": 0.297633,
+        "hits_1_2": 65,
+        "hits_3": 30,
+        "hits_4_5": 30,
+        "mean_score": 2.368
+      },
+      {
+        "aspect": "neg_platform_refund_invoice_support",
+        "polarity": "negative",
+        "total_hits": 2970,
+        "pct_of_vocal": 7.071765,
+        "hits_1_2": 2174,
+        "hits_3": 328,
+        "hits_4_5": 468,
+        "mean_score": 1.876768
+      },
+      {
+        "aspect": "neg_seller_not_recommend",
+        "polarity": "negative",
+        "total_hits": 836,
+        "pct_of_vocal": 1.990571,
+        "hits_1_2": 762,
+        "hits_3": 45,
+        "hits_4_5": 29,
+        "mean_score": 1.355263
+      },
+      {
+        "aspect": "pos_delivery_speed",
+        "polarity": "positive",
+        "total_hits": 10110,
+        "pct_of_vocal": 24.072575,
+        "hits_1_2": 254,
+        "hits_3": 377,
+        "hits_4_5": 9479,
+        "mean_score": 4.677151
+      },
+      {
+        "aspect": "pos_product_quality",
+        "polarity": "positive",
+        "total_hits": 16168,
+        "pct_of_vocal": 38.497071,
+        "hits_1_2": 277,
+        "hits_3": 604,
+        "hits_4_5": 15287,
+        "mean_score": 4.707447
+      },
+      {
+        "aspect": "pos_packaging_care",
+        "polarity": "positive",
+        "total_hits": 799,
+        "pct_of_vocal": 1.902472,
+        "hits_1_2": 10,
+        "hits_3": 24,
+        "hits_4_5": 765,
+        "mean_score": 4.755945
+      },
+      {
+        "aspect": "pos_price_value",
+        "polarity": "positive",
+        "total_hits": 779,
+        "pct_of_vocal": 1.85485,
+        "hits_1_2": 39,
+        "hits_3": 43,
+        "hits_4_5": 697,
+        "mean_score": 4.503209
+      },
+      {
+        "aspect": "pos_shop_service_recommend",
+        "polarity": "positive",
+        "total_hits": 9178,
+        "pct_of_vocal": 21.853422,
+        "hits_1_2": 155,
+        "hits_3": 309,
+        "hits_4_5": 8714,
+        "mean_score": 4.720636
+      },
+      {
+        "aspect": "pos_repeat_intent",
+        "polarity": "positive",
+        "total_hits": 138,
+        "pct_of_vocal": 0.328587,
+        "hits_1_2": 2,
+        "hits_3": 8,
+        "hits_4_5": 128,
+        "mean_score": 4.695652
+      }
+    ],
+    "repeat_intent_tightening_audit": {
+      "legacy": {
+        "total_hits": 443,
+        "hits_1_2": 103,
+        "hits_1_2_pct": 23.250564,
+        "hits_3": 32,
+        "hits_4_5": 308,
+        "mean_score": 3.85553
+      },
+      "removed_drivers": {
+        "sempre_compr_total": 200,
+        "sempre_compr_1_2": 59,
+        "ja_comprei_total": 77,
+        "ja_comprei_1_2": 27,
+        "segunda_compra_total": 17,
+        "segunda_compra_1_2": 7,
+        "bare_outra_vez_total": 6,
+        "bare_outra_vez_1_2": 0,
+        "jamais_or_nem_pensar_caught": 2
+      },
+      "tightened": {
+        "total_hits": 138,
+        "hits_1_2": 2,
+        "hits_1_2_pct": 1.449275,
+        "hits_3": 8,
+        "hits_4_5": 128,
+        "mean_score": 4.695652
+      },
+      "tightened_remaining_1_2_examples": [
+        {
+          "score": 1,
+          "text": "Produto errado | Parceiro ruim e metodologia da lannister péssimo. Já tem quase um mês que recebi o produto errado, tive de comprar novamente e as Lojas lannist..."
+        },
+        {
+          "score": 2,
+          "text": "Pontos negativos | Gostei do design do relógio porém veio sem a caixa e jogado na caixa do correio, na minha opinião cada detalhe é importante principalmente co..."
+        }
+      ]
+    },
+    "neg_4_5_star_audit": {
+      "neg_packaging_damage": {
+        "total_hits": 125,
+        "hits_4_5": 30,
+        "pct_4_5_of_aspect": 24.0,
+        "leakage_n": 1,
+        "leakage_pct_of_4_5": 3.333333,
+        "genuine_mixed_n": 29,
+        "genuine_mixed_pct_of_4_5": 96.666667,
+        "subtypes": {
+          "negation_nao_veio_amassada": 1
+        },
+        "leakage_examples": [
+          {
+            "score": 5,
+            "text": "Chegou Dentro do Prazo, não veio Amassada. Ainda Não testei mas parece ser muito boa"
+          }
+        ],
+        "mixed_examples": [
+          {
+            "score": 4,
+            "text": "O produto parece frágil. E veio arranhado, pois estava mal embalado."
+          },
+          {
+            "score": 4,
+            "text": "caixa veio aberta!"
+          },
+          {
+            "score": 4,
+            "text": "Alerta | A embalagem veio violada"
+          }
+        ]
+      },
+      "neg_not_received_delay": {
+        "total_hits": 6636,
+        "hits_4_5": 1188,
+        "pct_4_5_of_aspect": 17.902351,
+        "leakage_n": 462,
+        "leakage_pct_of_4_5": 38.888889,
+        "genuine_mixed_n": 726,
+        "genuine_mixed_pct_of_4_5": 61.111111,
+        "subtypes": {
+          "ainda_nao_usage_verb": 211,
+          "sem_atraso_nao_demorou": 13,
+          "neutral_correios_or_carrier_only": 238
+        },
+        "leakage_examples": [
+          {
+            "score": 5,
+            "text": "Muito bom ... a transportadora dentro do prazo ótimo."
+          },
+          {
+            "score": 5,
+            "text": "Antes do prazo. Ainda não utilizamos, porém aparentemente se encontra em bom estado."
+          },
+          {
+            "score": 5,
+            "text": "Ainda não montei | Com descrito na avaliação ainda não montei mas abri a embalagem que veio muito bem embalado para ver a cor é é exatamente o que pedi"
+          }
+        ],
+        "mixed_examples": [
+          {
+            "score": 4,
+            "text": "Bom dia! Data estimada da entrega do produto seria 16/03, porém ele ainda não foi entregue, creio que possa ser pela greve dos Correios, mas gostaria de saber u..."
+          },
+          {
+            "score": 4,
+            "text": "ainda nao recebi | o"
+          },
+          {
+            "score": 4,
+            "text": "Não recebi o produto ainda. Como o prazo está para até 24/11/2017, estou aguardando. Recebi apenas os 02 (dois) mix da arno"
+          }
+        ]
+      },
+      "neg_product_defect_broken": {
+        "total_hits": 2006,
+        "hits_4_5": 329,
+        "pct_4_5_of_aspect": 16.400798,
+        "leakage_n": 5,
+        "leakage_pct_of_4_5": 1.519757,
+        "genuine_mixed_n": 324,
+        "genuine_mixed_pct_of_4_5": 98.480243,
+        "subtypes": {
+          "negation_or_typo_leak": 5,
+          "has_contrast_or_praise_marker": 225
+        },
+        "leakage_examples": [
+          {
+            "score": 4,
+            "text": "A entrega foi feita de forma rápida e deu para acompanhar direitinho o trajeto. O único pequeno problema que a caixa chegou amaçada mas sem danificar o produto."
+          },
+          {
+            "score": 5,
+            "text": "Ainda não usei, mas produto de qualidade, não é frágil como os que compramos no paralelo. Recomendo."
+          },
+          {
+            "score": 5,
+            "text": "Ok | Recebi. Não sei se é o produto certo pois ainda não abri a embalagem. Estamos em obra e o pacote só vai ser aberto no momento certo pra não danificar."
+          }
+        ],
+        "mixed_examples": [
+          {
+            "score": 4,
+            "text": "A entrega foi realizada antes do prazo. Não gostei muito da qualidade do produto porém atendeu minhas necessidades..."
+          },
+          {
+            "score": 4,
+            "text": "A entrega foi feita em menos de 48h isso pq fiz o pedido num domingo a noite. Porém nao funcionou pois preciso de um conversor, só o cabo não faz isso."
+          },
+          {
+            "score": 5,
+            "text": "um pincel o de boca, veio com defeito"
+          }
+        ]
+      },
+      "neg_platform_refund_invoice_support": {
+        "total_hits": 2970,
+        "hits_4_5": 468,
+        "pct_4_5_of_aspect": 15.757576,
+        "leakage_n": 165,
+        "leakage_pct_of_4_5": 35.25641,
+        "genuine_mixed_n": 303,
+        "genuine_mixed_pct_of_4_5": 64.74359,
+        "subtypes": {
+          "nada_a_reclamar": 73,
+          "neutral_or_pos_nota_fiscal": 61,
+          "product_noun_or_pos_suporte": 31,
+          "genuine_troca_devol_cancel": 215
+        },
+        "leakage_examples": [
+          {
+            "score": 4,
+            "text": "o valor da nota fiscal não veio com o valor total pago, simplesmente chaegou sem o valor e frete cobrado"
+          },
+          {
+            "score": 5,
+            "text": "SÓ TENHO AGRADECER , NADA A RECLAMAR"
+          },
+          {
+            "score": 5,
+            "text": "Nota 10 | O controle funcionou perfeitamente. Além disso, chegou antes do prazo e com nota fiscal. Recomendo!!!"
+          }
+        ],
+        "mixed_examples": [
+          {
+            "score": 5,
+            "text": "Comprei uma cuba mas gostaria de trocar pois me iquivoquei com o tamanho"
+          },
+          {
+            "score": 4,
+            "text": "Preciso trocar o produto"
+          },
+          {
+            "score": 5,
+            "text": "A cortina é realmente muito boa, corta totalmente a luz. Interrompe um pouco a ventilação mas nada que deixar o ventilador ligado não resolva. Em todo caso, val..."
+          }
+        ]
+      }
+    },
+    "audit_samples": {
+      "neg_not_received_delay": [
+        {
+          "score": 1,
+          "text": "Faturou e não recebi!"
+        },
+        {
+          "score": 1,
+          "text": "NÃO RECEBI MATERIAL NEM RETORNO DA EMPRESA targaryen"
+        },
+        {
+          "score": 1,
+          "text": "Ainda não recebi obproduto ."
+        },
+        {
+          "score": 1,
+          "text": "Realizei a compra em 29/04/17 e até hoje, 31/05/17 não recebi o produto."
+        },
+        {
+          "score": 1,
+          "text": "01 | Não entregaram o pedido"
+        }
+      ],
+      "neg_missing_partial_item": [
+        {
+          "score": 1,
+          "text": "Estou insatisfeito | Comprei duas torres de cerveja, a transportadora só me entregou uma embalagem e que só tinha uma torre dentro, estou muito insatisfeita!"
+        },
+        {
+          "score": 2,
+          "text": "Em 27/2 fiz a compra, solicitando 2 lustres pendentes do tipo bola mexicana, mas recebi só 1. O tempo de entrega até surpreendeu, mas do que adianta se veio met..."
+        },
+        {
+          "score": 2,
+          "text": "Item nao entregue | Consta na NF 2 itens orem apenas 1 foi entregue. Ja solicitei informaçao sobre o item faltante."
+        },
+        {
+          "score": 1,
+          "text": "o produto veio faltando diversas peças para montar o produto que trata,se de uma gaveteiro. Aliás, não tinha nenhuma informação de que o produto viria desmontad..."
+        },
+        {
+          "score": 1,
+          "text": "comprei um jogo de toalha e um jogo de cama ; só veio o jogo de cama, sendo que os dois segundo o e-mail que me mandaram, foram enviados juntos, com o mesmo cód..."
+        }
+      ],
+      "neg_product_defect_broken": [
+        {
+          "score": 1,
+          "text": "Comprei 3 frascos e chegou só 2. Me sinto lezada, não gostei . Vou passar a comprar em outro site que não repassa suas vendas .insatisfeita."
+        },
+        {
+          "score": 1,
+          "text": "Recebi e não funciona solicitei a troca ou devolução, vamos aguardar...."
+        },
+        {
+          "score": 1,
+          "text": "Relógio não é de forma alguma unissex, é feminino. Chegou com a embalagem super danificada, mal embalado. Descaso total!"
+        },
+        {
+          "score": 1,
+          "text": "Péssima qualidade | Quero aqui dizer que sou cliente de muito tempo da stark e compro muito...Mais nunca tinha comprado um produto de tão péssima qualidade como..."
+        },
+        {
+          "score": 2,
+          "text": "Não Funciona | Recebi tudo no prazo certo, mas o controle simplesmente não funciona!"
+        }
+      ],
+      "neg_wrong_different_fake": [
+        {
+          "score": 1,
+          "text": "Produto veio com a cor errada."
+        },
+        {
+          "score": 1,
+          "text": "Cor entregue errada | Comprei uma manta lilás e me enviaram uma cor goiaba,odiei a compra,era um presente e acabei nao dando o presente,e joguei no lixo.Que fal..."
+        },
+        {
+          "score": 1,
+          "text": "Falsificado | Cartao que veio não foi o da foto, não era classe 10, além disso é falso, no teste que fiz em um aplicativo, não aparece marca e a capacidade do c..."
+        },
+        {
+          "score": 1,
+          "text": "Recebi produto totalmente diferente do comprado. Quero trocá-lo pelo certo. Como fazer?"
+        },
+        {
+          "score": 2,
+          "text": "eu recebi as duas panelas elétrica errada .elas veio com 220v.e eu pedi 110v. gostaria de trocar .pq eu não tenho tomada de 220so tenho 110v,como e´que eu faço,..."
+        }
+      ],
+      "neg_packaging_damage": [
+        {
+          "score": 1,
+          "text": "Recebi o produto todo amassado com marcas de uso já começando a enferrujar, não recomendo, muito mal embalado, caixa veio rasgada e amassada prejudicando o prod..."
+        },
+        {
+          "score": 1,
+          "text": "A caixa do produto veio violada e não descrição da compra não informa que o cabo usb não vem junto."
+        },
+        {
+          "score": 1,
+          "text": "Caixa amassada e rasgada, e ainda não entregaram na minha residência, a encomenda foi enviada para que a retirada fosse pessoal nos correios."
+        },
+        {
+          "score": 1,
+          "text": "além da demora a caixa veio violada e faltando itens"
+        },
+        {
+          "score": 1,
+          "text": "Produto veio amassado | tentei usar a opção de devolver produto no site das lannister e não da certo, fica dando erro, entrei em contato com o vendedor e estou ..."
+        }
+      ],
+      "neg_platform_refund_invoice_support": [
+        {
+          "score": 1,
+          "text": "O produto chegou sem a embalagem do fabricante, apenas embrulhado em plástico bolha e sem a nota fiscal."
+        },
+        {
+          "score": 1,
+          "text": "A loja não respondeu minha pergunta e não recebi meu produto. Comprei na stark e não na targaryen."
+        },
+        {
+          "score": 2,
+          "text": "capacete | Estou aguardando a troca do capacete."
+        },
+        {
+          "score": 1,
+          "text": "Eu comprei um Tapete de Atividades DUPLA Face, eu recebi um Tapete de atividades de Uma face. Eu quero fazer a devolução, não quero este produto, e a embalagem ..."
+        },
+        {
+          "score": 1,
+          "text": "Fiz um pedido, este não foi entregue no prazo (40 dias após a compra) e cancelaram meu pedido. Para compensar, me deram o valor em crédito"
+        }
+      ],
+      "neg_seller_not_recommend": [
+        {
+          "score": 1,
+          "text": "não recomendo | Paguei e não recebi o produto e não sei como recuperar o valor."
+        },
+        {
+          "score": 1,
+          "text": "Não recomendo | Comprei duas caixas e recebi apenas uma!!!"
+        },
+        {
+          "score": 1,
+          "text": "Não recomendo pois, ao invés de entregarem o produto que comprei, me entregaram outro."
+        },
+        {
+          "score": 1,
+          "text": "não recomendo | O produto que foi entregue não é um produto original. É uma réplica da pior qualidade, daquelas que se acha na 25 de março por 30 reais."
+        },
+        {
+          "score": 1,
+          "text": "Falta de compromisso com o cliente"
+        }
+      ],
+      "pos_delivery_speed": [
+        {
+          "score": 4,
+          "text": "Recomendo as Lojas lannister, produto entregue bem antes do prazo."
+        },
+        {
+          "score": 5,
+          "text": "Produto chegou antes do prazo e veio conforme solicitado"
+        },
+        {
+          "score": 4,
+          "text": "Ótimo produto, entrega perfeita."
+        },
+        {
+          "score": 5,
+          "text": "Produto bem embalado e devidamente entregue dentro do prazo proposto."
+        },
+        {
+          "score": 4,
+          "text": "Recebi o produto dentro do prazo e dentro do combinado. Aprovado!. Com certeza indico."
+        }
+      ],
+      "pos_product_quality": [
+        {
+          "score": 5,
+          "text": "Mesmo depois tanto tempo sem comprar,no Noooso Shopping, vocês continuam dando um show de logística!! Parabéns baratheon, produto entregue em Quatro dias!!! Obs..."
+        },
+        {
+          "score": 5,
+          "text": "Excelente | Produto Excelente, conforme anunciado. Vendedor rápido no envio."
+        },
+        {
+          "score": 4,
+          "text": "Produto bom e entrega rápida."
+        },
+        {
+          "score": 5,
+          "text": "É ótima para fazer os hambúrgueres, eles ficam perfeitos com ou sem recheio. Prática e fácil de usar, vem com o manual de instrução. O fundo removível ajuda mui..."
+        },
+        {
+          "score": 5,
+          "text": "muito bom"
+        }
+      ],
+      "pos_packaging_care": [
+        {
+          "score": 5,
+          "text": "Bem embalado, facil de usar."
+        },
+        {
+          "score": 5,
+          "text": "Produto entregue antes do prazo e muito bem embalado em perfeitas condições."
+        },
+        {
+          "score": 5,
+          "text": "Estou satisfeita com o serviço , rápido,bem embalado.E o produto é muito bom."
+        },
+        {
+          "score": 5,
+          "text": "Ótimo preço, recebi no prazo e bem embalado!"
+        },
+        {
+          "score": 5,
+          "text": "Muito bom entregue antes do prazo ,muito bem embalado.. Recomendo a loja. Voltarei a comprar."
+        }
+      ],
+      "pos_price_value": [
+        {
+          "score": 5,
+          "text": "oproduto chegou rapido ebom e bonito e barato vou recomendar este produto aus meus amigo okei"
+        },
+        {
+          "score": 4,
+          "text": "Preferia que fosse direto com a lannister.com. Entrega mais rápida e frete mais barato."
+        },
+        {
+          "score": 5,
+          "text": "Produto muito bom | Ótimo custo benefício!"
+        },
+        {
+          "score": 5,
+          "text": "otimo | uma loja boa e bem atenciosa no seu atendimento vale a pena comprar"
+        },
+        {
+          "score": 5,
+          "text": "otima compra | perfeita compra e atendimento"
+        }
+      ],
+      "pos_shop_service_recommend": [
+        {
+          "score": 5,
+          "text": "adorei o produto ,entega foi td como combinado,eu recomendo esta loja"
+        },
+        {
+          "score": 4,
+          "text": "Meu pedido | Estou aguardando meu pedido,mas recomendo sim"
+        },
+        {
+          "score": 5,
+          "text": "BOM PRODUTO. BOM VENDEDOR. ENTREGA NO PRAZO COMBINADO."
+        },
+        {
+          "score": 5,
+          "text": "Ótimo produtos no site, recomendável...."
+        },
+        {
+          "score": 5,
+          "text": "Entrega antes do prazo | Adorei meu relógio chegou antes do prazo e tudo certinho ..😍"
+        }
+      ],
+      "pos_repeat_intent": [
+        {
+          "score": 5,
+          "text": "produto entregue bem antes do prazo, tudo em ordem. otimo vendedor. vou comprar novamente. recomendo,podem comprar sem duvida"
+        },
+        {
+          "score": 5,
+          "text": "compraria novamente...de qualidade"
+        },
+        {
+          "score": 5,
+          "text": "Perfeito | Fácil de realizar a compra.produto chegou correto é antes do prazo estipulado.adorei o serviço.comprarei mais vezes e recomendado a todos"
+        },
+        {
+          "score": 5,
+          "text": "Compraria novamente"
+        },
+        {
+          "score": 4,
+          "text": "Eu gostei e compraria novamente"
+        }
+      ],
+      "unmatched_1_2": [
+        {
+          "score": 2,
+          "text": "Pedir na cor preta e veio na cor vermelha."
+        },
+        {
+          "score": 1,
+          "text": "Os frascos dos comprimidos estão violados, onde deveria o papel de proteção ao redor da boca do frasco estarem colados não estão. Verifiquem junto ao laboratóri..."
+        },
+        {
+          "score": 2,
+          "text": "Não veio violeta e sim azul !!!"
+        },
+        {
+          "score": 1,
+          "text": "Tecido fino | No mesmo dia que usei já encheu de bolinhas, fino demais"
+        },
+        {
+          "score": 1,
+          "text": "Não houve entrega, não há respostas por parte do fornecedor ou da lannister. Prazo não cumprido. Documento válido como notificação pré ajuizamento de ação judic..."
+        }
+      ],
+      "unmatched_4_5": [
+        {
+          "score": 5,
+          "text": "100% em todos os quesitos."
+        },
+        {
+          "score": 5,
+          "text": "Tudo dentro do previsto."
+        },
+        {
+          "score": 4,
+          "text": "Recebido rapidamente e sem problemas"
+        },
+        {
+          "score": 4,
+          "text": "bom | a capa esta ok"
+        },
+        {
+          "score": 5,
+          "text": "Nota 1000"
+        }
+      ]
+    }
+  },
+  "attribution_4way": {
+    "neg_owner_summary": [
+      {
+        "neg_primary_owner": "Olist Platform",
+        "n": 6059,
+        "share_pct": 42.373593
+      },
+      {
+        "neg_primary_owner": "Unattributed / Silent",
+        "n": 3005,
+        "share_pct": 21.015456
+      },
+      {
+        "neg_primary_owner": "Product",
+        "n": 1994,
+        "share_pct": 13.945031
+      },
+      {
+        "neg_primary_owner": "Shop / Seller",
+        "n": 1815,
+        "share_pct": 12.693195
+      },
+      {
+        "neg_primary_owner": "Logistics / Carrier",
+        "n": 1426,
+        "share_pct": 9.972725
+      }
+    ],
+    "neg_primary_causes": [
+      {
+        "neg_primary_owner": "Olist Platform",
+        "neg_primary_cause": "Olist_UX_Premature_Survey",
+        "n": 3601,
+        "share_pct": 25.183579
+      },
+      {
+        "neg_primary_owner": "Olist Platform",
+        "neg_primary_cause": "Olist_Platform_Undelivered_Canceled",
+        "n": 2124,
+        "share_pct": 14.854186
+      },
+      {
+        "neg_primary_owner": "Product",
+        "neg_primary_cause": "Product_Defect_Wrong_Fake",
+        "n": 1994,
+        "share_pct": 13.945031
+      },
+      {
+        "neg_primary_owner": "Unattributed / Silent",
+        "neg_primary_cause": "Silent_Unexplained_OnTime",
+        "n": 1544,
+        "share_pct": 10.797958
+      },
+      {
+        "neg_primary_owner": "Unattributed / Silent",
+        "neg_primary_cause": "Other_Vocal_Complaint",
+        "n": 1461,
+        "share_pct": 10.217498
+      },
+      {
+        "neg_primary_owner": "Logistics / Carrier",
+        "neg_primary_cause": "Logistics_Carrier_Delay",
+        "n": 1426,
+        "share_pct": 9.972725
+      },
+      {
+        "neg_primary_owner": "Shop / Seller",
+        "neg_primary_cause": "Shop_Missing_Partial_Item",
+        "n": 1198,
+        "share_pct": 8.378208
+      },
+      {
+        "neg_primary_owner": "Shop / Seller",
+        "neg_primary_cause": "Shop_Seller_Dispatch_Or_Packaging",
+        "n": 617,
+        "share_pct": 4.314987
+      },
+      {
+        "neg_primary_owner": "Olist Platform",
+        "neg_primary_cause": "Olist_Platform_Refund_Invoice_Support",
+        "n": 334,
+        "share_pct": 2.335828
+      }
+    ],
+    "neg_non_exclusive_rates": [
+      {
+        "signal": "neg_not_received_delay",
+        "all_1_2_n": 4582,
+        "all_1_2_pct": 32.044199,
+        "vocal_1_2_n": 4582,
+        "vocal_1_2_pct": 42.567819
+      },
+      {
+        "signal": "neg_missing_partial_item",
+        "all_1_2_n": 1264,
+        "all_1_2_pct": 8.839779,
+        "vocal_1_2_n": 1264,
+        "vocal_1_2_pct": 11.742847
+      },
+      {
+        "signal": "neg_product_defect_broken",
+        "all_1_2_n": 1349,
+        "all_1_2_pct": 9.434226,
+        "vocal_1_2_n": 1349,
+        "vocal_1_2_pct": 12.532516
+      },
+      {
+        "signal": "neg_wrong_different_fake",
+        "all_1_2_n": 1068,
+        "all_1_2_pct": 7.469054,
+        "vocal_1_2_n": 1068,
+        "vocal_1_2_pct": 9.921962
+      },
+      {
+        "signal": "neg_packaging_damage",
+        "all_1_2_n": 65,
+        "all_1_2_pct": 0.454577,
+        "vocal_1_2_n": 65,
+        "vocal_1_2_pct": 0.603865
+      },
+      {
+        "signal": "neg_platform_refund_invoice_support",
+        "all_1_2_n": 2170,
+        "all_1_2_pct": 15.175886,
+        "vocal_1_2_n": 2170,
+        "vocal_1_2_pct": 20.159792
+      },
+      {
+        "signal": "neg_seller_not_recommend",
+        "all_1_2_n": 760,
+        "all_1_2_pct": 5.315057,
+        "vocal_1_2_n": 760,
+        "vocal_1_2_pct": 7.060572
+      },
+      {
+        "signal": "is_reviewed_before_delivery",
+        "all_1_2_n": 3601,
+        "all_1_2_pct": 25.183579,
+        "vocal_1_2_n": 2512,
+        "vocal_1_2_pct": 23.337049
+      },
+      {
+        "signal": "seller_late_dispatch",
+        "all_1_2_n": 2090,
+        "all_1_2_pct": 14.616407,
+        "vocal_1_2_n": 1544,
+        "vocal_1_2_pct": 14.34411
+      },
+      {
+        "signal": "carrier_late_transit",
+        "all_1_2_n": 2858,
+        "all_1_2_pct": 19.987412,
+        "vocal_1_2_n": 1997,
+        "vocal_1_2_pct": 18.552583
+      }
+    ],
+    "pos_primary_drivers": [
+      {
+        "pos_primary_driver": "Silent_Promoter",
+        "n": 47829,
+        "share_all_4_5_pct": 63.528052,
+        "share_vocal_4_5_pct": 0.0
+      },
+      {
+        "pos_primary_driver": "Product_Quality_Fit",
+        "n": 9980,
+        "share_all_4_5_pct": 13.255765,
+        "share_vocal_4_5_pct": 36.345096
+      },
+      {
+        "pos_primary_driver": "General_Short_Praise",
+        "n": 5354,
+        "share_all_4_5_pct": 7.111359,
+        "share_vocal_4_5_pct": 19.498161
+      },
+      {
+        "pos_primary_driver": "Product_AND_Speed_Dual_Praise",
+        "n": 5247,
+        "share_all_4_5_pct": 6.969238,
+        "share_vocal_4_5_pct": 19.108489
+      },
+      {
+        "pos_primary_driver": "Logistics_Fast_Delivery",
+        "n": 4179,
+        "share_all_4_5_pct": 5.550685,
+        "share_vocal_4_5_pct": 15.219054
+      },
+      {
+        "pos_primary_driver": "Shop_Service_Recommend",
+        "n": 2462,
+        "share_all_4_5_pct": 3.270109,
+        "share_vocal_4_5_pct": 8.966095
+      },
+      {
+        "pos_primary_driver": "Packaging_Or_Value_Price",
+        "n": 237,
+        "share_all_4_5_pct": 0.314791,
+        "share_vocal_4_5_pct": 0.863105
+      }
+    ]
+  },
+  "entity_intelligence": {
+    "top12_bad_categories": [
+      {
+        "product_category_name_en": "office_furniture",
+        "clean_n": 1112,
+        "mean_score": 3.813849,
+        "clean_1_2_pct": 16.906475,
+        "defect_wrong_pct": 7.284173,
+        "missing_item_pct": 5.395683,
+        "seller_late_dispatch_pct": 26.079137,
+        "carrier_late_pct": 1.258993,
+        "pos_quality_pct": 14.028777,
+        "pos_speed_pct": 8.902878,
+        "deliv_n": 1192,
+        "premature_survey_pct": 6.711409
+      },
+      {
+        "product_category_name_en": "audio",
+        "clean_n": 298,
+        "mean_score": 4.110738,
+        "clean_1_2_pct": 14.42953,
+        "defect_wrong_pct": 9.060403,
+        "missing_item_pct": 0.671141,
+        "seller_late_dispatch_pct": 8.724832,
+        "carrier_late_pct": 1.677852,
+        "pos_quality_pct": 17.114094,
+        "pos_speed_pct": 12.751678,
+        "deliv_n": 332,
+        "premature_survey_pct": 10.240964
+      },
+      {
+        "product_category_name_en": "fixed_telephony",
+        "clean_n": 195,
+        "mean_score": 4.061538,
+        "clean_1_2_pct": 14.358974,
+        "defect_wrong_pct": 5.641026,
+        "missing_item_pct": 3.076923,
+        "seller_late_dispatch_pct": 10.25641,
+        "carrier_late_pct": 1.025641,
+        "pos_quality_pct": 13.333333,
+        "pos_speed_pct": 9.74359,
+        "deliv_n": 202,
+        "premature_survey_pct": 3.465347
+      },
+      {
+        "product_category_name_en": "construction_tools_safety",
+        "clean_n": 142,
+        "mean_score": 4.070423,
+        "clean_1_2_pct": 14.084507,
+        "defect_wrong_pct": 7.042254,
+        "missing_item_pct": 1.408451,
+        "seller_late_dispatch_pct": 11.267606,
+        "carrier_late_pct": 0.0,
+        "pos_quality_pct": 17.605634,
+        "pos_speed_pct": 9.859155,
+        "deliv_n": 146,
+        "premature_survey_pct": 2.739726
+      },
+      {
+        "product_category_name_en": "home_comfort",
+        "clean_n": 304,
+        "mean_score": 4.164474,
+        "clean_1_2_pct": 12.171053,
+        "defect_wrong_pct": 4.934211,
+        "missing_item_pct": 0.986842,
+        "seller_late_dispatch_pct": 7.565789,
+        "carrier_late_pct": 1.644737,
+        "pos_quality_pct": 23.684211,
+        "pos_speed_pct": 9.868421,
+        "deliv_n": 332,
+        "premature_survey_pct": 8.433735
+      },
+      {
+        "product_category_name_en": "unknown",
+        "clean_n": 1237,
+        "mean_score": 4.190784,
+        "clean_1_2_pct": 12.126112,
+        "defect_wrong_pct": 5.012126,
+        "missing_item_pct": 1.13177,
+        "seller_late_dispatch_pct": 11.479386,
+        "carrier_late_pct": 1.13177,
+        "pos_quality_pct": 15.521423,
+        "pos_speed_pct": 11.075182,
+        "deliv_n": 1313,
+        "premature_survey_pct": 5.788271
+      },
+      {
+        "product_category_name_en": "air_conditioning",
+        "clean_n": 224,
+        "mean_score": 4.209821,
+        "clean_1_2_pct": 11.607143,
+        "defect_wrong_pct": 5.357143,
+        "missing_item_pct": 1.785714,
+        "seller_late_dispatch_pct": 8.928571,
+        "carrier_late_pct": 0.0,
+        "pos_quality_pct": 16.071429,
+        "pos_speed_pct": 10.714286,
+        "deliv_n": 234,
+        "premature_survey_pct": 4.273504
+      },
+      {
+        "product_category_name_en": "home_construction",
+        "clean_n": 424,
+        "mean_score": 4.207547,
+        "clean_1_2_pct": 11.084906,
+        "defect_wrong_pct": 3.066038,
+        "missing_item_pct": 2.358491,
+        "seller_late_dispatch_pct": 18.632075,
+        "carrier_late_pct": 1.886792,
+        "pos_quality_pct": 16.745283,
+        "pos_speed_pct": 10.141509,
+        "deliv_n": 442,
+        "premature_survey_pct": 4.072398
+      },
+      {
+        "product_category_name_en": "computers_accessories",
+        "clean_n": 5914,
+        "mean_score": 4.226581,
+        "clean_1_2_pct": 10.61887,
+        "defect_wrong_pct": 3.973622,
+        "missing_item_pct": 1.673994,
+        "seller_late_dispatch_pct": 8.53906,
+        "carrier_late_pct": 1.115996,
+        "pos_quality_pct": 13.391951,
+        "pos_speed_pct": 10.686507,
+        "deliv_n": 6229,
+        "premature_survey_pct": 5.056991
+      },
+      {
+        "product_category_name_en": "agro_industry_and_commerce",
+        "clean_n": 171,
+        "mean_score": 4.169591,
+        "clean_1_2_pct": 10.526316,
+        "defect_wrong_pct": 4.093567,
+        "missing_item_pct": 2.339181,
+        "seller_late_dispatch_pct": 8.187135,
+        "carrier_late_pct": 1.754386,
+        "pos_quality_pct": 12.865497,
+        "pos_speed_pct": 8.187135,
+        "deliv_n": 175,
+        "premature_survey_pct": 2.285714
+      },
+      {
+        "product_category_name_en": "telephony",
+        "clean_n": 3724,
+        "mean_score": 4.191192,
+        "clean_1_2_pct": 10.499463,
+        "defect_wrong_pct": 5.746509,
+        "missing_item_pct": 1.396348,
+        "seller_late_dispatch_pct": 8.807734,
+        "carrier_late_pct": 1.638024,
+        "pos_quality_pct": 16.70247,
+        "pos_speed_pct": 11.60043,
+        "deliv_n": 3927,
+        "premature_survey_pct": 5.16934
+      },
+      {
+        "product_category_name_en": "art",
+        "clean_n": 181,
+        "mean_score": 4.220994,
+        "clean_1_2_pct": 10.497238,
+        "defect_wrong_pct": 3.867403,
+        "missing_item_pct": 0.552486,
+        "seller_late_dispatch_pct": 13.259669,
+        "carrier_late_pct": 1.104972,
+        "pos_quality_pct": 20.994475,
+        "pos_speed_pct": 11.049724,
+        "deliv_n": 186,
+        "premature_survey_pct": 2.688172
+      }
+    ],
+    "top8_good_categories": [
+      {
+        "product_category_name_en": "books_general_interest",
+        "clean_n": 445,
+        "mean_score": 4.665169,
+        "clean_1_2_pct": 2.921348,
+        "defect_wrong_pct": 0.449438,
+        "missing_item_pct": 0.224719,
+        "seller_late_dispatch_pct": 8.089888,
+        "carrier_late_pct": 1.123596,
+        "pos_quality_pct": 17.977528,
+        "pos_speed_pct": 11.685393,
+        "deliv_n": 468,
+        "premature_survey_pct": 4.91453
+      },
+      {
+        "product_category_name_en": "books_technical",
+        "clean_n": 232,
+        "mean_score": 4.568966,
+        "clean_1_2_pct": 6.034483,
+        "defect_wrong_pct": 1.293103,
+        "missing_item_pct": 0.431034,
+        "seller_late_dispatch_pct": 3.87931,
+        "carrier_late_pct": 3.017241,
+        "pos_quality_pct": 15.948276,
+        "pos_speed_pct": 12.068966,
+        "deliv_n": 245,
+        "premature_survey_pct": 5.306122
+      },
+      {
+        "product_category_name_en": "food_drink",
+        "clean_n": 205,
+        "mean_score": 4.517073,
+        "clean_1_2_pct": 2.439024,
+        "defect_wrong_pct": 1.463415,
+        "missing_item_pct": 0.0,
+        "seller_late_dispatch_pct": 4.878049,
+        "carrier_late_pct": 0.487805,
+        "pos_quality_pct": 16.097561,
+        "pos_speed_pct": 12.682927,
+        "deliv_n": 212,
+        "premature_survey_pct": 3.301887
+      },
+      {
+        "product_category_name_en": "construction_tools_garden",
+        "clean_n": 161,
+        "mean_score": 4.484472,
+        "clean_1_2_pct": 6.21118,
+        "defect_wrong_pct": 1.863354,
+        "missing_item_pct": 1.863354,
+        "seller_late_dispatch_pct": 7.453416,
+        "carrier_late_pct": 3.10559,
+        "pos_quality_pct": 18.63354,
+        "pos_speed_pct": 11.801242,
+        "deliv_n": 165,
+        "premature_survey_pct": 2.424242
+      },
+      {
+        "product_category_name_en": "luggage_accessories",
+        "clean_n": 952,
+        "mean_score": 4.447479,
+        "clean_1_2_pct": 5.882353,
+        "defect_wrong_pct": 1.995798,
+        "missing_item_pct": 0.735294,
+        "seller_late_dispatch_pct": 2.731092,
+        "carrier_late_pct": 1.155462,
+        "pos_quality_pct": 22.478992,
+        "pos_speed_pct": 14.60084,
+        "deliv_n": 982,
+        "premature_survey_pct": 3.05499
+      },
+      {
+        "product_category_name_en": "stationery",
+        "clean_n": 2035,
+        "mean_score": 4.445209,
+        "clean_1_2_pct": 5.896806,
+        "defect_wrong_pct": 2.358722,
+        "missing_item_pct": 0.737101,
+        "seller_late_dispatch_pct": 9.041769,
+        "carrier_late_pct": 1.179361,
+        "pos_quality_pct": 17.788698,
+        "pos_speed_pct": 10.12285,
+        "deliv_n": 2139,
+        "premature_survey_pct": 4.862085
+      },
+      {
+        "product_category_name_en": "food",
+        "clean_n": 396,
+        "mean_score": 4.426768,
+        "clean_1_2_pct": 7.323232,
+        "defect_wrong_pct": 3.535354,
+        "missing_item_pct": 1.010101,
+        "seller_late_dispatch_pct": 5.808081,
+        "carrier_late_pct": 2.272727,
+        "pos_quality_pct": 16.161616,
+        "pos_speed_pct": 11.616162,
+        "deliv_n": 414,
+        "premature_survey_pct": 4.347826
+      },
+      {
+        "product_category_name_en": "pet_shop",
+        "clean_n": 1537,
+        "mean_score": 4.425504,
+        "clean_1_2_pct": 6.766428,
+        "defect_wrong_pct": 2.927781,
+        "missing_item_pct": 0.975927,
+        "seller_late_dispatch_pct": 9.629148,
+        "carrier_late_pct": 0.910865,
+        "pos_quality_pct": 17.696812,
+        "pos_speed_pct": 9.629148,
+        "deliv_n": 1600,
+        "premature_survey_pct": 3.9375
+      }
+    ],
+    "pareto": {
+      "qualified_products_n20": 506,
+      "products_baseline_def_pct": 3.494203,
+      "products_baseline_miss_pct": 1.408953,
+      "products_top5pct_share_of_defects": 26.248399,
+      "products_top10pct_share_of_defects": 41.869398,
+      "products_top10pct_share_of_missing": 51.014493,
+      "qualified_sellers_n30": 585,
+      "sellers_baseline_bad_pct": 9.007009,
+      "sellers_baseline_disp_pct": 7.946632,
+      "sellers_top5pct_share_of_1_2": 12.794663,
+      "sellers_top10pct_share_of_1_2": 21.378799,
+      "sellers_top10pct_share_of_missing": 34.683544,
+      "sellers_top10pct_share_of_defects": 29.577465,
+      "sellers_top10pct_share_of_late_disp": 37.824475,
+      "worst_5_sellers_anonymized": [
+        {
+          "rank": 1,
+          "n_clean": 90,
+          "shrunk_bad_pct": 42.251752,
+          "shrunk_def_pct": 34.206933,
+          "shrunk_miss_pct": 2.901726,
+          "shrunk_disp_pct": 37.819991
+        },
+        {
+          "rank": 2,
+          "n_clean": 164,
+          "shrunk_bad_pct": 39.537166,
+          "shrunk_def_pct": 30.437278,
+          "shrunk_miss_pct": 1.279418,
+          "shrunk_disp_pct": 23.393809
+        },
+        {
+          "rank": 3,
+          "n_clean": 65,
+          "shrunk_bad_pct": 27.054845,
+          "shrunk_def_pct": 8.471916,
+          "shrunk_miss_pct": 3.665339,
+          "shrunk_disp_pct": 25.667357
+        },
+        {
+          "rank": 4,
+          "n_clean": 122,
+          "shrunk_bad_pct": 26.119804,
+          "shrunk_def_pct": 9.90021,
+          "shrunk_miss_pct": 0.975047,
+          "shrunk_disp_pct": 19.331572
+        },
+        {
+          "rank": 5,
+          "n_clean": 83,
+          "shrunk_bad_pct": 24.515135,
+          "shrunk_def_pct": 13.317097,
+          "shrunk_miss_pct": 1.311568,
+          "shrunk_disp_pct": 17.153973
+        }
+      ],
+      "worst_5_products_anonymized": [
+        {
+          "rank": 1,
+          "category": "computers_accessories",
+          "n_clean": 28,
+          "shrunk_bad_pct": 51.551669,
+          "shrunk_def_pct": 18.122585,
+          "shrunk_miss_pct": 0.587064
+        },
+        {
+          "rank": 2,
+          "category": "unknown",
+          "n_clean": 37,
+          "shrunk_bad_pct": 46.920704,
+          "shrunk_def_pct": 38.068141,
+          "shrunk_miss_pct": 2.248755
+        },
+        {
+          "rank": 3,
+          "category": "computers_accessories",
+          "n_clean": 50,
+          "shrunk_bad_pct": 45.349716,
+          "shrunk_def_pct": 36.712629,
+          "shrunk_miss_pct": 1.831129
+        },
+        {
+          "rank": 4,
+          "category": "baby",
+          "n_clean": 30,
+          "shrunk_bad_pct": 31.489603,
+          "shrunk_def_pct": 1.397681,
+          "shrunk_miss_pct": 12.563581
+        },
+        {
+          "rank": 5,
+          "category": "baby",
+          "n_clean": 25,
+          "shrunk_bad_pct": 26.099558,
+          "shrunk_def_pct": 12.66409,
+          "shrunk_miss_pct": 0.626201
+        }
+      ]
+    }
+  },
+  "got_storefronts": {
+    "multi_house_mentions": 116,
+    "repeat_180d_chi2_p": 0.361992,
+    "houses": [
+      {
+        "house": "Lannister",
+        "n_reviews": 1210,
+        "date_min": "2017-01-19",
+        "date_max": "2018-08-31",
+        "mean_score": 3.210744,
+        "pct_1_2": 40.991736,
+        "premature_pct": 12.975207,
+        "undelivered_pct": 8.595041,
+        "late_deliv_pct": 14.545455,
+        "seller_late_disp_pct": 10.578512,
+        "missing_item_pct": 5.950413,
+        "defect_wrong_pct": 9.256198,
+        "refund_support_pct": 15.702479,
+        "median_gmv_brl": 99.8,
+        "fair_180d_n": 599,
+        "fair_180d_rep_n": 20,
+        "fair_180d_cr_pct": 3.338898,
+        "fair_180d_ci_lo": 2.171653,
+        "fair_180d_ci_hi": 5.100816,
+        "top_3_categories": {
+          "health_beauty": 106,
+          "bed_bath_table": 98,
+          "computers_accessories": 85
+        },
+        "peak_month": {
+          "2018-03": 124
+        }
+      },
+      {
+        "house": "Stark",
+        "n_reviews": 294,
+        "date_min": "2017-01-13",
+        "date_max": "2018-08-27",
+        "mean_score": 3.078231,
+        "pct_1_2": 44.217687,
+        "premature_pct": 11.904762,
+        "undelivered_pct": 13.605442,
+        "late_deliv_pct": 13.605442,
+        "seller_late_disp_pct": 9.863946,
+        "missing_item_pct": 5.102041,
+        "defect_wrong_pct": 8.163265,
+        "refund_support_pct": 20.408163,
+        "median_gmv_brl": 99.85,
+        "fair_180d_n": 183,
+        "fair_180d_rep_n": 6,
+        "fair_180d_cr_pct": 3.278689,
+        "fair_180d_ci_lo": 1.511147,
+        "fair_180d_ci_hi": 6.967409,
+        "top_3_categories": {
+          "sports_leisure": 26,
+          "health_beauty": 24,
+          "toys": 20
+        },
+        "peak_month": {
+          "2018-02": 26
+        }
+      },
+      {
+        "house": "Targaryen",
+        "n_reviews": 276,
+        "date_min": "2017-01-17",
+        "date_max": "2018-08-31",
+        "mean_score": 2.460145,
+        "pct_1_2": 60.144928,
+        "premature_pct": 17.391304,
+        "undelivered_pct": 13.768116,
+        "late_deliv_pct": 20.289855,
+        "seller_late_disp_pct": 11.594203,
+        "missing_item_pct": 6.521739,
+        "defect_wrong_pct": 17.391304,
+        "refund_support_pct": 22.826087,
+        "median_gmv_brl": 99.99,
+        "fair_180d_n": 122,
+        "fair_180d_rep_n": 7,
+        "fair_180d_cr_pct": 5.737705,
+        "fair_180d_ci_lo": 2.806844,
+        "fair_180d_ci_hi": 11.370883,
+        "top_3_categories": {
+          "watches_gifts": 28,
+          "bed_bath_table": 20,
+          "computers_accessories": 19
+        },
+        "peak_month": {
+          "2018-03": 44
+        }
+      },
+      {
+        "house": "Baratheon",
+        "n_reviews": 271,
+        "date_min": "2017-01-24",
+        "date_max": "2018-08-31",
+        "mean_score": 3.701107,
+        "pct_1_2": 27.306273,
+        "premature_pct": 8.487085,
+        "undelivered_pct": 5.904059,
+        "late_deliv_pct": 10.332103,
+        "seller_late_disp_pct": 7.01107,
+        "missing_item_pct": 4.059041,
+        "defect_wrong_pct": 9.594096,
+        "refund_support_pct": 12.177122,
+        "median_gmv_brl": 89.9,
+        "fair_180d_n": 176,
+        "fair_180d_rep_n": 10,
+        "fair_180d_cr_pct": 5.681818,
+        "fair_180d_ci_lo": 3.115195,
+        "fair_180d_ci_hi": 10.141737,
+        "top_3_categories": {
+          "bed_bath_table": 85,
+          "housewares": 25,
+          "watches_gifts": 19
+        },
+        "peak_month": {
+          "2018-08": 27
+        }
+      }
+    ],
+    "targaryen_bad_causes": {
+      "Olist_UX_Premature_Survey": 43,
+      "Product_Defect_Wrong_Fake": 33,
+      "Olist_Platform_Undelivered_Canceled": 33,
+      "Logistics_Carrier_Delay": 22,
+      "Shop_Missing_Partial_Item": 13
+    },
+    "baratheon_bad_causes": {
+      "Product_Defect_Wrong_Fake": 18,
+      "Olist_UX_Premature_Survey": 17,
+      "Olist_Platform_Undelivered_Canceled": 13,
+      "Logistics_Carrier_Delay": 11,
+      "Shop_Missing_Partial_Item": 6
+    }
+  },
+  "customer_signal_validation": {
+    "prior_seller_thresholds_2017": {
+      "q50": 0.100953,
+      "q80": 0.137834
+    },
+    "prior_cat_thresholds_2017": {
+      "q50": 0.099147,
+      "q80": 0.121012
+    },
+    "univariate_screening": [
+      {
+        "anchor": "t0_post_review",
+        "feature": "voc_complaint_root_cause",
+        "levels": 11,
+        "p_180d": 0.076072,
+        "cramers_v_180d": 0.018015,
+        "iv_180d": 0.020378,
+        "max_lift_180d": 1.494477,
+        "p_90d": 0.178723,
+        "iv_90d": 0.019734
+      },
+      {
+        "anchor": "t0_delivery",
+        "feature": "pg1_delivery_fault_owner",
+        "levels": 5,
+        "p_180d": 0.033774,
+        "cramers_v_180d": 0.014117,
+        "iv_180d": 0.012657,
+        "max_lift_180d": 1.921817,
+        "p_90d": 0.002981,
+        "iv_90d": 0.02193
+      },
+      {
+        "anchor": "t0_post_review",
+        "feature": "voc_praise_driver",
+        "levels": 8,
+        "p_180d": 0.153014,
+        "cramers_v_180d": 0.014314,
+        "iv_180d": 0.011755,
+        "max_lift_180d": 1.292283,
+        "p_90d": 0.074454,
+        "iv_90d": 0.018352
+      },
+      {
+        "anchor": "t0_post_review",
+        "feature": "had_score_revision",
+        "levels": 4,
+        "p_180d": 0.010515,
+        "cramers_v_180d": 0.014679,
+        "iv_180d": 0.010082,
+        "max_lift_180d": 3.016486,
+        "p_90d": 1e-06,
+        "iv_90d": 0.023967
+      },
+      {
+        "anchor": "t0_delivery",
+        "feature": "pg1_prior_cat_risk_tier",
+        "levels": 4,
+        "p_180d": 0.211618,
+        "cramers_v_180d": 0.009281,
+        "iv_180d": 0.0047,
+        "max_lift_180d": 1.09925,
+        "p_90d": 0.674139,
+        "iv_90d": 0.001806
+      },
+      {
+        "anchor": "t0_delivery",
+        "feature": "pg1_prior_seller_risk_tier",
+        "levels": 4,
+        "p_180d": 0.732637,
+        "cramers_v_180d": 0.004956,
+        "iv_180d": 0.00142,
+        "max_lift_180d": 1.046359,
+        "p_90d": 0.8923,
+        "iv_90d": 0.0008
+      },
+      {
+        "anchor": "t0_post_review",
+        "feature": "was_surveyed_before_delivery",
+        "levels": 2,
+        "p_180d": 0.849786,
+        "cramers_v_180d": 0.000829,
+        "iv_180d": 4.6e-05,
+        "max_lift_180d": 1.001914,
+        "p_90d": 0.469432,
+        "iv_90d": 0.00079
+      },
+      {
+        "anchor": "t0_post_review",
+        "feature": "has_score_text_mismatch",
+        "levels": 2,
+        "p_180d": 1.0,
+        "cramers_v_180d": 0.0,
+        "iv_180d": 2.2e-05,
+        "max_lift_180d": 1.000156,
+        "p_90d": 0.824694,
+        "iv_90d": 0.000538
+      }
+    ],
+    "univariate_tables_180d": {
+      "voc_complaint_root_cause": [
+        {
+          "voc_complaint_root_cause": "Detractor_Silent",
+          "n": 913,
+          "pos": 23,
+          "share_pct": 1.750853,
+          "rate_pct": 2.519168,
+          "ci_lo_pct": 1.684429,
+          "ci_hi_pct": 3.751784,
+          "lift": 1.494477,
+          "woe": 0.425105
+        },
+        {
+          "voc_complaint_root_cause": "Promoter_4_5",
+          "n": 41037,
+          "pos": 715,
+          "share_pct": 78.696353,
+          "rate_pct": 1.74233,
+          "ci_lo_pct": 1.62018,
+          "ci_hi_pct": 1.873514,
+          "lift": 1.033624,
+          "woe": 0.028204
+        },
+        {
+          "voc_complaint_root_cause": "Passive_3",
+          "n": 4473,
+          "pos": 75,
+          "share_pct": 8.577839,
+          "rate_pct": 1.676727,
+          "ci_lo_pct": 1.339797,
+          "ci_hi_pct": 2.096586,
+          "lift": 0.994705,
+          "woe": -0.004999
+        },
+        {
+          "voc_complaint_root_cause": "Detractor_Missing_Item",
+          "n": 646,
+          "pos": 10,
+          "share_pct": 1.238829,
+          "rate_pct": 1.547988,
+          "ci_lo_pct": 0.84297,
+          "ci_hi_pct": 2.825841,
+          "lift": 0.918332,
+          "woe": -0.044722
+        },
+        {
+          "voc_complaint_root_cause": "Detractor_Seller_Dispatch_Pack",
+          "n": 279,
+          "pos": 4,
+          "share_pct": 0.535036,
+          "rate_pct": 1.433692,
+          "ci_lo_pct": 0.55891,
+          "ci_hi_pct": 3.627697,
+          "lift": 0.850527,
+          "woe": -0.054623
+        },
+        {
+          "voc_complaint_root_cause": "Detractor_Premature_Survey",
+          "n": 1492,
+          "pos": 20,
+          "share_pct": 2.861197,
+          "rate_pct": 1.340483,
+          "ci_lo_pct": 0.869417,
+          "ci_hi_pct": 2.061473,
+          "lift": 0.795231,
+          "woe": -0.214405
+        },
+        {
+          "voc_complaint_root_cause": "No_Review",
+          "n": 393,
+          "pos": 5,
+          "share_pct": 0.753653,
+          "rate_pct": 1.272265,
+          "ci_lo_pct": 0.544627,
+          "ci_hi_pct": 2.94328,
+          "lift": 0.754761,
+          "woe": -0.197658
+        },
+        {
+          "voc_complaint_root_cause": "Detractor_Platform_Refund_Support",
+          "n": 248,
+          "pos": 3,
+          "share_pct": 0.475588,
+          "rate_pct": 1.209677,
+          "ci_lo_pct": 0.412237,
+          "ci_hi_pct": 3.495563,
+          "lift": 0.717632,
+          "woe": -0.190647
+        },
+        {
+          "voc_complaint_root_cause": "Detractor_Product_Defect_Wrong",
+          "n": 1000,
+          "pos": 11,
+          "share_pct": 1.917693,
+          "rate_pct": 1.1,
+          "ci_lo_pct": 0.615317,
+          "ci_hi_pct": 1.95894,
+          "lift": 0.652567,
+          "woe": -0.394965
+        },
+        {
+          "voc_complaint_root_cause": "Detractor_Other_Vocal",
+          "n": 873,
+          "pos": 7,
+          "share_pct": 1.674146,
+          "rate_pct": 0.801833,
+          "ci_lo_pct": 0.388941,
+          "ci_hi_pct": 1.645801,
+          "lift": 0.475681,
+          "woe": -0.689672
+        },
+        {
+          "voc_complaint_root_cause": "Detractor_Logistics_Delay",
+          "n": 792,
+          "pos": 6,
+          "share_pct": 1.518813,
+          "rate_pct": 0.757576,
+          "ci_lo_pct": 0.347653,
+          "ci_hi_pct": 1.642877,
+          "lift": 0.449426,
+          "woe": -0.735903
+        }
+      ],
+      "voc_praise_driver": [
+        {
+          "voc_praise_driver": "Product_Quality",
+          "n": 4912,
+          "pos": 107,
+          "share_pct": 9.419706,
+          "rate_pct": 2.178339,
+          "ci_lo_pct": 1.805936,
+          "ci_hi_pct": 2.625481,
+          "lift": 1.292283,
+          "woe": 0.26153
+        },
+        {
+          "voc_praise_driver": "Product_AND_Speed_Dual",
+          "n": 2705,
+          "pos": 49,
+          "share_pct": 5.187359,
+          "rate_pct": 1.81146,
+          "ci_lo_pct": 1.372941,
+          "ci_hi_pct": 2.386653,
+          "lift": 1.074635,
+          "woe": 0.078763
+        },
+        {
+          "voc_praise_driver": "Shop_Service_Recommend",
+          "n": 1143,
+          "pos": 20,
+          "share_pct": 2.191923,
+          "rate_pct": 1.749781,
+          "ci_lo_pct": 1.135532,
+          "ci_hi_pct": 2.687268,
+          "lift": 1.038044,
+          "woe": 0.057776
+        },
+        {
+          "voc_praise_driver": "General_Short_Praise",
+          "n": 3171,
+          "pos": 55,
+          "share_pct": 6.081003,
+          "rate_pct": 1.734469,
+          "ci_lo_pct": 1.335008,
+          "ci_hi_pct": 2.250728,
+          "lift": 1.02896,
+          "woe": 0.033473
+        },
+        {
+          "voc_praise_driver": "Delivery_Speed",
+          "n": 2492,
+          "pos": 43,
+          "share_pct": 4.77889,
+          "rate_pct": 1.725522,
+          "ci_lo_pct": 1.283567,
+          "ci_hi_pct": 2.316079,
+          "lift": 1.023652,
+          "woe": 0.030677
+        },
+        {
+          "voc_praise_driver": "Silent_Promoter",
+          "n": 26470,
+          "pos": 439,
+          "share_pct": 50.761324,
+          "rate_pct": 1.658481,
+          "ci_lo_pct": 1.511498,
+          "ci_hi_pct": 1.819494,
+          "lift": 0.983881,
+          "woe": -0.01987
+        },
+        {
+          "voc_praise_driver": "Non_Promoter_1_3_or_None",
+          "n": 11109,
+          "pos": 164,
+          "share_pct": 21.303647,
+          "rate_pct": 1.47628,
+          "ci_lo_pct": 1.268199,
+          "ci_hi_pct": 1.717909,
+          "lift": 0.875792,
+          "woe": -0.136218
+        },
+        {
+          "voc_praise_driver": "Packaging_Or_Value",
+          "n": 144,
+          "pos": 2,
+          "share_pct": 0.276148,
+          "rate_pct": 1.388889,
+          "ci_lo_pct": 0.381713,
+          "ci_hi_pct": 4.922251,
+          "lift": 0.823948,
+          "woe": 0.018504
+        }
+      ],
+      "pg1_prior_seller_risk_tier": [
+        {
+          "pg1_prior_seller_risk_tier": "Cold_Start_<5_Prior",
+          "n": 9907,
+          "pos": 186,
+          "share_pct": 18.930694,
+          "rate_pct": 1.87746,
+          "ci_lo_pct": 1.628246,
+          "ci_hi_pct": 2.163979,
+          "lift": 1.046359,
+          "woe": 0.046709
+        },
+        {
+          "pg1_prior_seller_risk_tier": "High_Risk_Top20%",
+          "n": 8484,
+          "pos": 159,
+          "share_pct": 16.211568,
+          "rate_pct": 1.874116,
+          "ci_lo_pct": 1.60658,
+          "ci_hi_pct": 2.185214,
+          "lift": 1.044495,
+          "woe": 0.045338
+        },
+        {
+          "pg1_prior_seller_risk_tier": "Clean_Bottom50%",
+          "n": 21288,
+          "pos": 378,
+          "share_pct": 40.677966,
+          "rate_pct": 1.775648,
+          "ci_lo_pct": 1.606745,
+          "ci_hi_pct": 1.961952,
+          "lift": 0.989617,
+          "woe": -0.011418
+        },
+        {
+          "pg1_prior_seller_risk_tier": "Medium_Risk_Mid30%",
+          "n": 12654,
+          "pos": 216,
+          "share_pct": 24.179772,
+          "rate_pct": 1.70697,
+          "ci_lo_pct": 1.495497,
+          "ci_hi_pct": 1.947756,
+          "lift": 0.95134,
+          "woe": -0.050589
+        }
+      ],
+      "pg1_prior_cat_risk_tier": [
+        {
+          "pg1_prior_cat_risk_tier": "Medium_Risk_Cat",
+          "n": 15413,
+          "pos": 304,
+          "share_pct": 29.45178,
+          "rate_pct": 1.972361,
+          "ci_lo_pct": 1.764511,
+          "ci_hi_pct": 2.204146,
+          "lift": 1.09925,
+          "woe": 0.095965
+        },
+        {
+          "pg1_prior_cat_risk_tier": "High_Risk_Cat_Top20%",
+          "n": 9965,
+          "pos": 174,
+          "share_pct": 19.041523,
+          "rate_pct": 1.746111,
+          "ci_lo_pct": 1.506914,
+          "ci_hi_pct": 2.022498,
+          "lift": 0.973155,
+          "woe": -0.026973
+        },
+        {
+          "pg1_prior_cat_risk_tier": "Clean_Cat_Bottom50%",
+          "n": 24651,
+          "pos": 426,
+          "share_pct": 47.104122,
+          "rate_pct": 1.728125,
+          "ci_lo_pct": 1.572805,
+          "ci_hi_pct": 1.898487,
+          "lift": 0.96313,
+          "woe": -0.039176
+        },
+        {
+          "pg1_prior_cat_risk_tier": "Cold_Start_<20_Prior",
+          "n": 2304,
+          "pos": 35,
+          "share_pct": 4.402576,
+          "rate_pct": 1.519097,
+          "ci_lo_pct": 1.094297,
+          "ci_hi_pct": 2.105293,
+          "lift": 0.846634,
+          "woe": -0.15741
+        }
+      ],
+      "pg1_delivery_fault_owner": [
+        {
+          "pg1_delivery_fault_owner": "Timestamp_Anomaly_Excl",
+          "n": 29,
+          "pos": 1,
+          "share_pct": 0.055414,
+          "rate_pct": 3.448276,
+          "ci_lo_pct": 0.611321,
+          "ci_hi_pct": 17.175522,
+          "lift": 1.921817,
+          "woe": 1.055412
+        },
+        {
+          "pg1_delivery_fault_owner": "Clean_OnTime",
+          "n": 45533,
+          "pos": 848,
+          "share_pct": 87.006287,
+          "rate_pct": 1.862386,
+          "ci_lo_pct": 1.742209,
+          "ci_hi_pct": 1.990683,
+          "lift": 1.037958,
+          "woe": 0.035917
+        },
+        {
+          "pg1_delivery_fault_owner": "Both_Seller_And_Carrier_Late",
+          "n": 880,
+          "pos": 14,
+          "share_pct": 1.681539,
+          "rate_pct": 1.590909,
+          "ci_lo_pct": 0.950001,
+          "ci_hi_pct": 2.65262,
+          "lift": 0.886657,
+          "woe": -0.090462
+        },
+        {
+          "pg1_delivery_fault_owner": "Seller_Late_Dispatch_OnTime",
+          "n": 4085,
+          "pos": 54,
+          "share_pct": 7.805782,
+          "rate_pct": 1.321909,
+          "ci_lo_pct": 1.014594,
+          "ci_hi_pct": 1.72069,
+          "lift": 0.736736,
+          "woe": -0.303842
+        },
+        {
+          "pg1_delivery_fault_owner": "Carrier_Late_Transit_Only",
+          "n": 1806,
+          "pos": 22,
+          "share_pct": 3.450977,
+          "rate_pct": 1.218162,
+          "ci_lo_pct": 0.805824,
+          "ci_hi_pct": 1.837582,
+          "lift": 0.678914,
+          "woe": -0.373527
+        }
+      ],
+      "was_surveyed_before_delivery": [
+        {
+          "was_surveyed_before_delivery": "False",
+          "n": 49974,
+          "pos": 844,
+          "share_pct": 95.834772,
+          "rate_pct": 1.688878,
+          "ci_lo_pct": 1.579561,
+          "ci_hi_pct": 1.805622,
+          "lift": 1.001914,
+          "woe": 0.00141
+        },
+        {
+          "was_surveyed_before_delivery": "True",
+          "n": 2172,
+          "pos": 35,
+          "share_pct": 4.165228,
+          "rate_pct": 1.611418,
+          "ci_lo_pct": 1.160928,
+          "ci_hi_pct": 2.232769,
+          "lift": 0.955961,
+          "woe": -0.032959
+        }
+      ],
+      "had_score_revision": [
+        {
+          "had_score_revision": "Downgraded_Score",
+          "n": 59,
+          "pos": 3,
+          "share_pct": 0.113144,
+          "rate_pct": 5.084746,
+          "ci_lo_pct": 1.744272,
+          "ci_hi_pct": 13.916502,
+          "lift": 3.016486,
+          "woe": 1.282306
+        },
+        {
+          "had_score_revision": "Same_Multi_Review",
+          "n": 193,
+          "pos": 8,
+          "share_pct": 0.370115,
+          "rate_pct": 4.145078,
+          "ci_lo_pct": 2.115095,
+          "ci_hi_pct": 7.964823,
+          "lift": 2.459036,
+          "woe": 0.980795
+        },
+        {
+          "had_score_revision": "Upgraded_Score",
+          "n": 51,
+          "pos": 1,
+          "share_pct": 0.097802,
+          "rate_pct": 1.960784,
+          "ci_lo_pct": 0.346969,
+          "ci_hi_pct": 10.304569,
+          "lift": 1.16322,
+          "woe": 0.547276
+        },
+        {
+          "had_score_revision": "Single_or_No_Review",
+          "n": 51843,
+          "pos": 867,
+          "share_pct": 99.418939,
+          "rate_pct": 1.672357,
+          "ci_lo_pct": 1.5655,
+          "ci_hi_pct": 1.786375,
+          "lift": 0.992113,
+          "woe": -0.009721
+        }
+      ],
+      "has_score_text_mismatch": [
+        {
+          "has_score_text_mismatch": "False",
+          "n": 51782,
+          "pos": 873,
+          "share_pct": 99.30196,
+          "rate_pct": 1.685914,
+          "ci_lo_pct": 1.578556,
+          "ci_hi_pct": 1.80044,
+          "lift": 1.000156,
+          "woe": -0.000397
+        },
+        {
+          "has_score_text_mismatch": "True",
+          "n": 364,
+          "pos": 6,
+          "share_pct": 0.69804,
+          "rate_pct": 1.648352,
+          "ci_lo_pct": 0.757588,
+          "ci_hi_pct": 3.549012,
+          "lift": 0.977872,
+          "woe": 0.054774
+        }
+      ]
+    },
+    "logit_180d_base": [
+      {
+        "feature": "const",
+        "coef": -4.631599,
+        "se": 0.090777,
+        "OR": 0.009739,
+        "CI_lo": 0.008152,
+        "CI_hi": 0.011636,
+        "z": -51.021591,
+        "p_value": 0.0,
+        "sig": "***"
+      },
+      {
+        "feature": "basket_split_multi",
+        "coef": 0.594157,
+        "se": 0.18238,
+        "OR": 1.811503,
+        "CI_lo": 1.267059,
+        "CI_hi": 2.589889,
+        "z": 3.257796,
+        "p_value": 0.001123,
+        "sig": "**"
+      },
+      {
+        "feature": "basket_bulk_3plus",
+        "coef": 0.566278,
+        "se": 0.220542,
+        "OR": 1.761697,
+        "CI_lo": 1.143419,
+        "CI_hi": 2.714296,
+        "z": 2.567661,
+        "p_value": 0.010239,
+        "sig": "*"
+      },
+      {
+        "feature": "sec_personal_care",
+        "coef": 0.303845,
+        "se": 0.106816,
+        "OR": 1.35506,
+        "CI_lo": 1.099097,
+        "CI_hi": 1.670632,
+        "z": 2.844557,
+        "p_value": 0.004447,
+        "sig": "**"
+      },
+      {
+        "feature": "sec_home_living",
+        "coef": 0.269399,
+        "se": 0.083019,
+        "OR": 1.309178,
+        "CI_lo": 1.112584,
+        "CI_hi": 1.540509,
+        "z": 3.24504,
+        "p_value": 0.001174,
+        "sig": "**"
+      },
+      {
+        "feature": "sec_leisure",
+        "coef": 0.184513,
+        "se": 0.098877,
+        "OR": 1.202632,
+        "CI_lo": 0.990759,
+        "CI_hi": 1.459813,
+        "z": 1.866074,
+        "p_value": 0.062031,
+        "sig": "."
+      },
+      {
+        "feature": "geo_sp_capital",
+        "coef": 0.309491,
+        "se": 0.088578,
+        "OR": 1.362731,
+        "CI_lo": 1.145546,
+        "CI_hi": 1.621093,
+        "z": 3.493998,
+        "p_value": 0.000476,
+        "sig": "***"
+      },
+      {
+        "feature": "geo_rj_capital",
+        "coef": 0.25609,
+        "se": 0.124944,
+        "OR": 1.291869,
+        "CI_lo": 1.011267,
+        "CI_hi": 1.65033,
+        "z": 2.049639,
+        "p_value": 0.0404,
+        "sig": "*"
+      },
+      {
+        "feature": "clock_late_night",
+        "coef": 0.240522,
+        "se": 0.119385,
+        "OR": 1.271913,
+        "CI_lo": 1.006554,
+        "CI_hi": 1.607228,
+        "z": 2.01468,
+        "p_value": 0.043938,
+        "sig": "*"
+      },
+      {
+        "feature": "pay_cc_6plus",
+        "coef": 0.182601,
+        "se": 0.086458,
+        "OR": 1.200335,
+        "CI_lo": 1.013234,
+        "CI_hi": 1.421986,
+        "z": 2.112029,
+        "p_value": 0.034684,
+        "sig": "*"
+      },
+      {
+        "feature": "rev_resp_12_72h",
+        "coef": 0.35355,
+        "se": 0.079539,
+        "OR": 1.424115,
+        "CI_lo": 1.218545,
+        "CI_hi": 1.664364,
+        "z": 4.445017,
+        "p_value": 9e-06,
+        "sig": "***"
+      },
+      {
+        "feature": "voc_detractor",
+        "coef": -0.433342,
+        "se": 0.144825,
+        "OR": 0.648339,
+        "CI_lo": 0.48812,
+        "CI_hi": 0.861146,
+        "z": -2.992183,
+        "p_value": 0.00277,
+        "sig": "**"
+      },
+      {
+        "feature": "voc_promoter",
+        "coef": 0.130463,
+        "se": 0.07464,
+        "OR": 1.139356,
+        "CI_lo": 0.984297,
+        "CI_hi": 1.318842,
+        "z": 1.747905,
+        "p_value": 0.08048,
+        "sig": "."
+      }
+    ],
+    "logit_180d_extended": [
+      {
+        "feature": "const",
+        "coef": -4.614313,
+        "se": 0.094432,
+        "OR": 0.009909,
+        "CI_lo": 0.008235,
+        "CI_hi": 0.011924,
+        "z": -48.863903,
+        "p_value": 0.0,
+        "sig": "***"
+      },
+      {
+        "feature": "basket_split_multi",
+        "coef": 0.596387,
+        "se": 0.182701,
+        "OR": 1.815547,
+        "CI_lo": 1.26909,
+        "CI_hi": 2.597302,
+        "z": 3.264285,
+        "p_value": 0.001097,
+        "sig": "**"
+      },
+      {
+        "feature": "basket_bulk_3plus",
+        "coef": 0.583852,
+        "se": 0.221267,
+        "OR": 1.792931,
+        "CI_lo": 1.16204,
+        "CI_hi": 2.766344,
+        "z": 2.638679,
+        "p_value": 0.008323,
+        "sig": "**"
+      },
+      {
+        "feature": "sec_personal_care",
+        "coef": 0.299692,
+        "se": 0.108508,
+        "OR": 1.349443,
+        "CI_lo": 1.09092,
+        "CI_hi": 1.669231,
+        "z": 2.761948,
+        "p_value": 0.005746,
+        "sig": "**"
+      },
+      {
+        "feature": "sec_home_living",
+        "coef": 0.268594,
+        "se": 0.084713,
+        "OR": 1.308124,
+        "CI_lo": 1.108004,
+        "CI_hi": 1.544389,
+        "z": 3.170646,
+        "p_value": 0.001521,
+        "sig": "**"
+      },
+      {
+        "feature": "sec_leisure",
+        "coef": 0.182729,
+        "se": 0.100579,
+        "OR": 1.200489,
+        "CI_lo": 0.985702,
+        "CI_hi": 1.462079,
+        "z": 1.816776,
+        "p_value": 0.069251,
+        "sig": "."
+      },
+      {
+        "feature": "geo_sp_capital",
+        "coef": 0.311276,
+        "se": 0.088641,
+        "OR": 1.365167,
+        "CI_lo": 1.147452,
+        "CI_hi": 1.62419,
+        "z": 3.511665,
+        "p_value": 0.000445,
+        "sig": "***"
+      },
+      {
+        "feature": "geo_rj_capital",
+        "coef": 0.256491,
+        "se": 0.125092,
+        "OR": 1.292387,
+        "CI_lo": 1.011379,
+        "CI_hi": 1.651471,
+        "z": 2.050414,
+        "p_value": 0.040324,
+        "sig": "*"
+      },
+      {
+        "feature": "clock_late_night",
+        "coef": 0.23998,
+        "se": 0.11941,
+        "OR": 1.271223,
+        "CI_lo": 1.005959,
+        "CI_hi": 1.606436,
+        "z": 2.00972,
+        "p_value": 0.044461,
+        "sig": "*"
+      },
+      {
+        "feature": "pay_cc_6plus",
+        "coef": 0.181895,
+        "se": 0.08651,
+        "OR": 1.199489,
+        "CI_lo": 1.012416,
+        "CI_hi": 1.421129,
+        "z": 2.102603,
+        "p_value": 0.0355,
+        "sig": "*"
+      },
+      {
+        "feature": "rev_resp_12_72h",
+        "coef": 0.351069,
+        "se": 0.079598,
+        "OR": 1.420585,
+        "CI_lo": 1.215382,
+        "CI_hi": 1.660433,
+        "z": 4.410502,
+        "p_value": 1e-05,
+        "sig": "***"
+      },
+      {
+        "feature": "voc_detractor",
+        "coef": -0.50795,
+        "se": 0.201208,
+        "OR": 0.601728,
+        "CI_lo": 0.405631,
+        "CI_hi": 0.892625,
+        "z": -2.524495,
+        "p_value": 0.011586,
+        "sig": "*"
+      },
+      {
+        "feature": "voc_promoter",
+        "coef": 0.039197,
+        "se": 0.122985,
+        "OR": 1.039975,
+        "CI_lo": 0.817218,
+        "CI_hi": 1.323452,
+        "z": 0.318712,
+        "p_value": 0.749945,
+        "sig": ""
+      },
+      {
+        "feature": "new_det_premature_survey",
+        "coef": 0.234938,
+        "se": 0.290885,
+        "OR": 1.26483,
+        "CI_lo": 0.715204,
+        "CI_hi": 2.236836,
+        "z": 0.807664,
+        "p_value": 0.419284,
+        "sig": ""
+      },
+      {
+        "feature": "new_det_defect_or_missing",
+        "coef": 0.150368,
+        "se": 0.296128,
+        "OR": 1.162262,
+        "CI_lo": 0.650489,
+        "CI_hi": 2.076675,
+        "z": 0.507782,
+        "p_value": 0.611606,
+        "sig": ""
+      },
+      {
+        "feature": "new_praise_product_qual",
+        "coef": 0.166774,
+        "se": 0.140839,
+        "OR": 1.181487,
+        "CI_lo": 0.896492,
+        "CI_hi": 1.557083,
+        "z": 1.184142,
+        "p_value": 0.236357,
+        "sig": ""
+      },
+      {
+        "feature": "new_praise_delivery_speed",
+        "coef": -0.003419,
+        "se": 0.192384,
+        "OR": 0.996587,
+        "CI_lo": 0.68353,
+        "CI_hi": 1.453025,
+        "z": -0.017772,
+        "p_value": 0.985821,
+        "sig": ""
+      },
+      {
+        "feature": "new_prior_seller_high_risk",
+        "coef": 0.109681,
+        "se": 0.092038,
+        "OR": 1.115922,
+        "CI_lo": 0.931731,
+        "CI_hi": 1.336525,
+        "z": 1.191686,
+        "p_value": 0.233384,
+        "sig": ""
+      },
+      {
+        "feature": "new_prior_cat_high_risk",
+        "coef": -0.039114,
+        "se": 0.094152,
+        "OR": 0.961642,
+        "CI_lo": 0.799596,
+        "CI_hi": 1.156526,
+        "z": -0.41543,
+        "p_value": 0.677827,
+        "sig": ""
+      },
+      {
+        "feature": "new_seller_late_disp_ontime",
+        "coef": -0.331079,
+        "se": 0.14574,
+        "OR": 0.718149,
+        "CI_lo": 0.53971,
+        "CI_hi": 0.955583,
+        "z": -2.271712,
+        "p_value": 0.023104,
+        "sig": "*"
+      },
+      {
+        "feature": "new_carrier_late_only",
+        "coef": -0.260814,
+        "se": 0.256028,
+        "OR": 0.770424,
+        "CI_lo": 0.466443,
+        "CI_hi": 1.272511,
+        "z": -1.018691,
+        "p_value": 0.30835,
+        "sig": ""
+      }
+    ],
+    "oot_auc_deltas": {
+      "delivery_90d_oot_base_auc": 0.569978,
+      "delivery_90d_oot_ext_auc": 0.548371,
+      "delivery_90d_oot_delta_auc": -0.021606,
+      "post_review_90d_oot_base_auc": 0.565112,
+      "post_review_90d_oot_ext_auc": 0.557191,
+      "post_review_90d_oot_delta_auc": -0.00792,
+      "post_review_180d_insample_base_auc": 0.585376,
+      "post_review_180d_insample_ext_auc": 0.590625,
+      "post_review_180d_insample_delta_auc": 0.005249
+    },
+    "verdicts": [
+      {
+        "candidate_signal": "voc_complaint_root_cause",
+        "anchor": "t0_post_review",
+        "p_180d": 0.076072,
+        "iv_180d": 0.020378,
+        "verdict": "CSKH_ROUTING_ONLY",
+        "rationale": "Operational fault/root-cause routing value (uni p180=0.0761, adj min p=0.4193); keep separate from numeric CR score."
+      },
+      {
+        "candidate_signal": "voc_praise_driver",
+        "anchor": "t0_post_review",
+        "p_180d": 0.153014,
+        "iv_180d": 0.011755,
+        "verdict": "CSKH_ROUTING_ONLY",
+        "rationale": "Operational fault/root-cause routing value (uni p180=0.1530, adj min p=0.2364); keep separate from numeric CR score."
+      },
+      {
+        "candidate_signal": "pg1_prior_seller_risk_tier",
+        "anchor": "t0_delivery",
+        "p_180d": 0.732637,
+        "iv_180d": 0.00142,
+        "verdict": "OPS_DIAGNOSTIC_ONLY",
+        "rationale": "Strong marketplace diagnostic value (seller/carrier/entity accountability) despite weak direct CR lift (uni p180=0.7326)."
+      },
+      {
+        "candidate_signal": "pg1_prior_cat_risk_tier",
+        "anchor": "t0_delivery",
+        "p_180d": 0.211618,
+        "iv_180d": 0.0047,
+        "verdict": "OPS_DIAGNOSTIC_ONLY",
+        "rationale": "Strong marketplace diagnostic value (seller/carrier/entity accountability) despite weak direct CR lift (uni p180=0.2116)."
+      },
+      {
+        "candidate_signal": "pg1_delivery_fault_owner",
+        "anchor": "t0_delivery",
+        "p_180d": 0.033774,
+        "iv_180d": 0.012657,
+        "verdict": "PROMOTE_CANDIDATE",
+        "rationale": "Significant univariate (p180=0.0338) & adjusted Wald OR (min p=0.0231)."
+      },
+      {
+        "candidate_signal": "was_surveyed_before_delivery",
+        "anchor": "t0_post_review",
+        "p_180d": 0.849786,
+        "iv_180d": 4.6e-05,
+        "verdict": "M3_DQ_MONITOR",
+        "rationale": "Uni p180=0.8498, low volume/sparse signal; best used for survey/CSKH DQ alerting."
+      },
+      {
+        "candidate_signal": "had_score_revision",
+        "anchor": "t0_post_review",
+        "p_180d": 0.010515,
+        "iv_180d": 0.010082,
+        "verdict": "M3_DQ_MONITOR",
+        "rationale": "Uni p180=0.0105, low volume/sparse signal; best used for survey/CSKH DQ alerting."
+      },
+      {
+        "candidate_signal": "has_score_text_mismatch",
+        "anchor": "t0_post_review",
+        "p_180d": 1.0,
+        "iv_180d": 2.2e-05,
+        "verdict": "M3_DQ_MONITOR",
+        "rationale": "Uni p180=1.0000, low volume/sparse signal; best used for survey/CSKH DQ alerting."
+      }
+    ]
+  }
+}
