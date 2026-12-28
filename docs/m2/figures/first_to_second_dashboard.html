@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Olist M2 — Chuyển đổi Lần 1 → Lần 2</title>
+<style>
+  :root {
+    --c-card: var(--card, #111c33);
+    --c-sec: var(--secondary, #172442);
+    --c-border: var(--border, #263554);
+    --c-fg: var(--foreground, #e2e8f0);
+    --c-muted: var(--muted-foreground, #94a3b8);
+    --c-primary: var(--primary, #3b82f6);
+    --c-primary-fg: var(--primary-foreground, #ffffff);
+    --c-success: var(--success, #22c55e);
+    --c-destructive: var(--destructive, #ef4444);
+    --c-warning: var(--warning, #f97316);
+    --c-info: var(--info, #14b8a6);
+    --c-radius: var(--radius, 10px);
+    --c-font: var(--font-sans, "Segoe UI", system-ui, -apple-system, sans-serif);
+    --c-mono: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+    --c-1: var(--chart-1, #3b82f6);
+    --c-2: var(--chart-2, #14b8a6);
+    --c-3: var(--chart-3, #22c55e);
+    --c-4: var(--chart-4, #f97316);
+    --c-5: var(--chart-5, #ef4444);
+    --c-neutral: var(--muted-foreground, #64748b);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--c-font);
+    color: var(--c-fg);
+    line-height: 1.45;
+  }
+  .wrap {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .kpi {
+    background: var(--c-card);
+    border: 1px solid var(--c-border);
+    border-radius: var(--c-radius);
+    padding: 12px 14px;
+  }
+  .kpi .lbl {
+    color: var(--c-muted);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .kpi .val { font-size: 1.38rem; font-weight: 700; margin-top: 2px; }
+  .kpi .sub { color: var(--c-muted); font-size: 0.75rem; margin-top: 2px; }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-bottom: 12px;
+  }
+  .tab {
+    background: var(--c-card);
+    border: 1px solid var(--c-border);
+    color: var(--c-muted);
+    padding: 7px 12px;
+    border-radius: calc(var(--c-radius) - 2px);
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-weight: 600;
+    font-family: var(--c-font);
+    transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+  }
+  .tab:hover { color: var(--c-fg); border-color: var(--c-primary); }
+  .tab.active {
+    background: var(--c-primary);
+    border-color: var(--c-primary);
+    color: var(--c-primary-fg);
+  }
+  .panel {
+    display: none;
+    background: var(--c-card);
+    border: 1px solid var(--c-border);
+    border-radius: var(--c-radius);
+    padding: 16px;
+  }
+  .panel.active { display: block; }
+  .panel h2 { margin: 0 0 4px 0; font-size: 1.0rem; }
+  .panel .desc { color: var(--c-muted); font-size: 0.81rem; margin: 0 0 12px 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 680px) { .grid2 { grid-template-columns: 1fr; } }
+  .subcard {
+    background: var(--c-sec);
+    border: 1px solid var(--c-border);
+    border-radius: var(--c-radius);
+    padding: 14px 16px;
+  }
+  .subcard h3 { margin: 0 0 8px 0; font-size: 0.86rem; color: var(--c-fg); }
+  .tbl-wrap { overflow-x: auto; }
+  svg { width: 100%; display: block; }
+  #svg-forest { height: 470px; }
+  #svg-sec-cr, #svg-sec-aff { height: 290px; }
+  #svg-tier1, #svg-tier2, #svg-gain { height: 240px; }
+  #svg-gmv, #svg-basket, #svg-buyer, #svg-resp { height: 205px; }
+  .or-label {
+    paint-order: stroke;
+    stroke: var(--c-sec);
+    stroke-width: 3.5px;
+    stroke-linejoin: round;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 0.79rem; margin-top: 6px; }
+  th, td { padding: 6px 7px; border-bottom: 1px solid var(--c-border); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--c-muted); font-weight: 600; font-size: 0.73rem; }
+  .pos { color: var(--c-success); font-weight: 600; }
+  .neg { color: var(--c-destructive); font-weight: 600; }
+  .tooltip {
+    position: fixed;
+    pointer-events: none;
+    background: var(--popover, var(--c-card));
+    border: 1px solid var(--c-primary);
+    color: var(--popover-foreground, var(--c-fg));
+    padding: 7px 10px;
+    border-radius: calc(var(--c-radius) - 4px);
+    font-size: 0.76rem;
+    z-index: 99;
+    display: none;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  }
+  .meta-line {
+    margin-top: 10px;
+    color: var(--c-muted);
+    font-size: 0.72rem;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .meta-line code { font-family: var(--c-mono); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="kpis" id="kpis"></section>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="forest">1. Adjusted Odds Ratios</button>
+    <button class="tab" data-tab="sectors">2. 9 Customer Sectors</button>
+    <button class="tab" data-tab="oot">3. Kiểm chứng OOT &amp; Tiers</button>
+    <button class="tab" data-tab="myths">4. 3 Ngộ nhận bị phá vỡ</button>
+  </nav>
+
+  <section class="panel active" id="panel-forest">
+    <h2>Forest Plot — Yếu tố Độc lập Dự báo Mua Lần 2 (180d, Exact Wald 95% CI)</h2>
+    <p class="desc">Chuyển đổi giữa 2 mốc tiếp cận CRM: <b>t0_post_review</b> (Day 14+, giữ 93,6% khách quay lại) vs <b>t0_delivery</b> (Day 0–7). Xanh: tăng có ý nghĩa (p&lt;0.05) · Đỏ: giảm có ý nghĩa · Xám: không có ý nghĩa (p≥0.05).</p>
+    <div style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="tab active" id="btn-m-rev" style="padding:5px 10px;font-size:0.78rem;">t0_post_review (Model B)</button>
+      <button class="tab" id="btn-m-del" style="padding:5px 10px;font-size:0.78rem;">t0_delivery (Model A)</button>
+    </div>
+    <div class="subcard"><svg id="svg-forest" viewBox="0 0 920 560" preserveAspectRatio="xMidYMid meet"></svg></div>
+  </section>
+
+  <section class="panel" id="panel-sectors">
+    <h2>9 Ngành Khách hàng — Tỷ lệ Chuyển đổi vs Độ trung thành Shop / SKU cũ</h2>
+    <p class="desc">So sánh xác suất mua lại 180 ngày (cửa sổ công bằng) và tỷ lệ quay lại đúng Shop / đúng SKU cũ trên toàn bộ 1.981 khách quay lại.</p>
+    <div class="grid2">
+      <div class="subcard"><h3>CR 180d (%) ± 95% Wilson CI</h3><svg id="svg-sec-cr" viewBox="0 0 500 330" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div class="subcard"><h3>Cùng Shop vs Đúng SKU cũ (%)</h3><svg id="svg-sec-aff" viewBox="0 0 500 330" preserveAspectRatio="xMidYMid meet"></svg></div>
+    </div>
+    <div class="subcard" style="margin-top:12px;">
+      <div class="tbl-wrap"><table id="tbl-sectors"></table></div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-oot">
+    <h2>Kiểm chứng Ngoài Thời Gian (Train 2017 → Test 2018 H1, cửa sổ 90 ngày)</h2>
+    <p class="desc">So sánh Lift thực tế của bộ luật phân tầng SQL (<b>repeat_approach_tier</b>) và đường cong Cumulative Gain trên dữ liệu 2018 H1 chưa từng nhìn thấy.</p>
+    <div class="grid2">
+      <div class="subcard"><h3>Stage 1 — t0_delivery (OOT 2018 H1)</h3><svg id="svg-tier1" viewBox="0 0 480 280" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div class="subcard"><h3>Stage 2 — t0_post_review (OOT 2018 H1)</h3><svg id="svg-tier2" viewBox="0 0 480 280" preserveAspectRatio="xMidYMid meet"></svg></div>
+    </div>
+    <div class="grid2" style="margin-top:12px;">
+      <div class="subcard"><h3>Cumulative Gain (OOT 90d, 2018 H1)</h3><svg id="svg-gain" viewBox="0 0 480 280" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div class="subcard">
+        <h3>Cỡ mẫu A/B Test (80% power, α=0.05)</h3>
+        <div class="tbl-wrap"><table id="tbl-ab"></table></div>
+        <p class="desc" style="margin:8px 0 0 0;font-size:0.76rem;"><b>Trần dự báo:</b> Olist thiếu clickstream/email logs nên AUC OOT đạt <b>0.566–0.571</b>. Tập trung vào Stage 1 Tier 1 giúp giảm <b>~55%</b> cỡ mẫu cần thiết.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-myths">
+    <h2>3 Ngộ nhận bị Phá vỡ &amp; Đột phá Tốc độ Phản hồi Review</h2>
+    <p class="desc">Tỷ lệ quay lại 180 ngày (%) kèm khoảng tin cậy 95% Wilson trên dữ liệu lần mua 1 sạch (không rò rỉ).</p>
+    <div class="grid2">
+      <div class="subcard"><h3>Myth #1a: Tứ phân vị GMV Lần 1 (phẳng)</h3><svg id="svg-gmv" viewBox="0 0 480 230" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div class="subcard"><h3>Myth #1b: Cấu trúc Giỏ hàng (gấp 1.64×)</h3><svg id="svg-basket" viewBox="0 0 480 230" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div class="subcard"><h3>Myth #2: B2B Capex (0.54×) vs Bulk (1.72×)</h3><svg id="svg-buyer" viewBox="0 0 480 230" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div class="subcard"><h3>Breakthrough #3: Tốc độ trả lời khảo sát</h3><svg id="svg-resp" viewBox="0 0 480 230" preserveAspectRatio="xMidYMid meet"></svg></div>
+    </div>
+  </section>
+
+  <div class="meta-line">
+    <span>Nguồn: <code>notebooks/05_m2_first_to_second_purchase.ipynb</code> &amp; <code>docs/m2/results/m2_repeat_analysis_summary.json</code></span>
+    <span>Wilson 95% CI · Không chứa PII</span>
+  </div>
+</div>
+<div class="tooltip" id="tip"></div>
+
+<script>
+const DATA = {"meta":{"as_of_date":"2018-08-31","cutoff_180d":"2018-03-04","cutoff_90d":"2018-06-02","total_pg1_customers":93040,"pg1_split_cart_customers":849,"total_repeat_customers_all_time":1981,"repeat_all_time_pct":2.13,"c180_deliv_n":52333,"c180_deliv_pos":939,"c180_deliv_rate_pct":1.79,"c180_rev_n":52146,"c180_rev_pos":879,"c180_rev_rate_pct":1.69,"c90_deliv_n":73082,"c90_deliv_pos":820,"c90_deliv_rate_pct":1.12,"c90_rev_n":72813,"c90_rev_pos":725,"c90_rev_rate_pct":1.0,"pct_repeaters_bought_before_review":6.42,"pct_repeaters_bought_after_review":93.58,"journey_same_sector_pct":49.92,"journey_same_cat_pct":37.76,"journey_same_seller_pct":24.33,"journey_same_sku_pct":13.43,"journey_median_days_to_2nd":75.9,"journey_pg1_med_gmv":89.0,"journey_pg2_med_gmv":88.99},"univariate_screening":[{"anchor":"t0_delivery","feature":"pg1_monthly_parcela_tier","levels":4,"p_180d":8e-06,"cramers_v_180d":0.022409,"iv_180d":0.027796,"max_lift_180d":1.212074,"max_min_180d":1.400626,"p_90d":0.005802,"iv_90d":0.015203},{"anchor":"t0_post_review","feature":"review_response_speed_tier","levels":5,"p_180d":0.000249,"cramers_v_180d":0.020316,"iv_180d":0.025805,"max_lift_180d":1.10353,"max_min_180d":1.611144,"p_90d":0.00203,"iv_90d":0.024672},{"anchor":"t0_delivery","feature":"customer_sector","levels":9,"p_180d":0.006296,"cramers_v_180d":0.020194,"iv_180d":0.023541,"max_lift_180d":1.145313,"max_min_180d":1.724839,"p_90d":0.061499,"iv_90d":0.018328},{"anchor":"t0_delivery","feature":"replenishability_proxy","levels":5,"p_180d":0.00058,"cramers_v_180d":0.019387,"iv_180d":0.022323,"max_lift_180d":1.143038,"max_min_180d":1.656125,"p_90d":0.009225,"iv_90d":0.016568},{"anchor":"t0_delivery","feature":"pg1_dist_km_tier","levels":5,"p_180d":0.000738,"cramers_v_180d":0.019123,"iv_180d":0.021492,"max_lift_180d":1.233594,"max_min_180d":1.707381,"p_90d":0.000141,"iv_90d":0.028106},{"anchor":"t0_delivery","feature":"pg1_listing_photos_tier","levels":4,"p_180d":0.000368,"cramers_v_180d":0.018739,"iv_180d":0.019623,"max_lift_180d":1.144535,"max_min_180d":1.766109,"p_90d":0.000767,"iv_90d":0.020911},{"anchor":"t0_delivery","feature":"geo_urban_tier","levels":4,"p_180d":0.000289,"cramers_v_180d":0.018996,"iv_180d":0.018882,"max_lift_180d":1.311443,"max_min_180d":1.413681,"p_90d":0.002274,"iv_90d":0.016598},{"anchor":"t0_delivery","feature":"geo_macro_region","levels":5,"p_180d":0.003177,"cramers_v_180d":0.017423,"iv_180d":0.017747,"max_lift_180d":1.084696,"max_min_180d":1.48416,"p_90d":0.028574,"iv_90d":0.013842},{"anchor":"t0_delivery","feature":"pg1_basket_archetype","levels":5,"p_180d":0.001582,"cramers_v_180d":0.018259,"iv_180d":0.016518,"max_lift_180d":1.63778,"max_min_180d":1.701054,"p_90d":1.1e-05,"iv_90d":0.027918},{"anchor":"t0_delivery","feature":"buyer_type_proxy","levels":5,"p_180d":0.010732,"cramers_v_180d":0.01583,"iv_180d":0.013924,"max_lift_180d":1.7183,"max_min_180d":3.155783,"p_90d":0.044865,"iv_90d":0.010056},{"anchor":"t0_post_review","feature":"voc_engagement_tier","levels":6,"p_180d":0.051565,"cramers_v_180d":0.014518,"iv_180d":0.013245,"max_lift_180d":1.124996,"max_min_180d":1.563658,"p_90d":0.027361,"iv_90d":0.017812},{"anchor":"t0_delivery","feature":"is_sp_state","levels":2,"p_180d":0.000576,"cramers_v_180d":0.01505,"iv_180d":0.012906,"max_lift_180d":1.13601,"max_min_180d":1.252398,"p_90d":0.001027,"iv_90d":0.013387},{"anchor":"t0_delivery","feature":"shopping_clock_segment","levels":5,"p_180d":0.068394,"cramers_v_180d":0.012911,"iv_180d":0.009508,"max_lift_180d":1.23027,"max_min_180d":1.427482,"p_90d":0.335379,"iv_90d":0.005446},{"anchor":"t0_delivery","feature":"is_cross_state","levels":2,"p_180d":0.003155,"cramers_v_180d":0.012905,"iv_180d":0.009459,"max_lift_180d":1.133117,"max_min_180d":1.218526,"p_90d":0.000951,"iv_90d":0.01341},{"anchor":"t0_delivery","feature":"pg1_payment_archetype","levels":7,"p_180d":0.308345,"cramers_v_180d":0.011678,"iv_180d":0.007732,"max_lift_180d":1.248728,"max_min_180d":1.366629,"p_90d":0.789827,"iv_90d":0.006873},{"anchor":"t0_delivery","feature":"delivery_experience_bucket","levels":6,"p_180d":0.364844,"cramers_v_180d":0.010193,"iv_180d":0.006515,"max_lift_180d":1.055154,"max_min_180d":1.491715,"p_90d":0.039876,"iv_90d":0.014507},{"anchor":"t0_delivery","feature":"pg1_weight_tier","levels":5,"p_180d":0.26915,"cramers_v_180d":0.009951,"iv_180d":0.005431,"max_lift_180d":1.100191,"max_min_180d":1.227612,"p_90d":0.876399,"iv_90d":0.001786},{"anchor":"t0_delivery","feature":"seller_prior_late_rate_tier","levels":4,"p_180d":0.243033,"cramers_v_180d":0.008933,"iv_180d":0.004614,"max_lift_180d":1.093393,"max_min_180d":1.253134,"p_90d":0.450355,"iv_90d":0.003348},{"anchor":"t0_delivery","feature":"payday_window","levels":3,"p_180d":0.132091,"cramers_v_180d":0.008796,"iv_180d":0.004287,"max_lift_180d":1.092482,"max_min_180d":1.149866,"p_90d":0.711679,"iv_90d":0.000828},{"anchor":"t0_delivery","feature":"pg1_freight_ratio_tier","levels":4,"p_180d":0.478958,"cramers_v_180d":0.006884,"iv_180d":0.0027,"max_lift_180d":1.100583,"max_min_180d":1.161885,"p_90d":0.67041,"iv_90d":0.001921},{"anchor":"t0_delivery","feature":"pg1_price_tier_in_category","levels":3,"p_180d":0.302151,"cramers_v_180d":0.006763,"iv_180d":0.002637,"max_lift_180d":1.044853,"max_min_180d":1.11493,"p_90d":0.819951,"iv_90d":0.000478},{"anchor":"t0_delivery","feature":"zip3_prior_density_tier","levels":4,"p_180d":0.511787,"cramers_v_180d":0.006635,"iv_180d":0.002479,"max_lift_180d":1.05752,"max_min_180d":1.783637,"p_90d":0.026692,"iv_90d":0.010405},{"anchor":"t0_post_review","feature":"voc_complaint_topic","levels":4,"p_180d":0.549899,"cramers_v_180d":0.006361,"iv_180d":0.002139,"max_lift_180d":1.010811,"max_min_180d":1.375492,"p_90d":0.10383,"iv_90d":0.008776},{"anchor":"t0_delivery","feature":"pg1_gmv_quartile","levels":4,"p_180d":0.714198,"cramers_v_180d":0.005104,"iv_180d":0.001497,"max_lift_180d":1.035779,"max_min_180d":1.105282,"p_90d":0.76304,"iv_90d":0.001399},{"anchor":"t0_delivery","feature":"seller_prior_avg_rev_tier","levels":4,"p_180d":0.732385,"cramers_v_180d":0.004958,"iv_180d":0.001427,"max_lift_180d":1.087467,"max_min_180d":1.193917,"p_90d":0.598627,"iv_90d":0.002378},{"anchor":"t0_post_review","feature":"voc_repeat_intent_flag","levels":2,"p_180d":0.329929,"cramers_v_180d":0.004266,"iv_180d":0.001362,"max_lift_180d":1.162725,"max_min_180d":1.171711,"p_90d":0.127648,"iv_90d":0.003535},{"anchor":"t0_delivery","feature":"zip5_prior_density_tier","levels":4,"p_180d":0.78834,"cramers_v_180d":0.004486,"iv_180d":0.001217,"max_lift_180d":1.086843,"max_min_180d":1.122307,"p_90d":0.588896,"iv_90d":0.002432},{"anchor":"t0_delivery","feature":"approval_speed_bucket","levels":5,"p_180d":0.960502,"cramers_v_180d":0.00345,"iv_180d":0.001139,"max_lift_180d":1.059173,"max_min_180d":1.101041,"p_90d":0.657378,"iv_90d":0.002144},{"anchor":"t0_delivery","feature":"seller_prior_orders_tier","levels":4,"p_180d":0.820026,"cramers_v_180d":0.004198,"iv_180d":0.000991,"max_lift_180d":1.035206,"max_min_180d":1.070073,"p_90d":0.943655,"iv_90d":0.000469},{"anchor":"t0_post_review","feature":"voc_gift_flag","levels":2,"p_180d":1.0,"cramers_v_180d":null,"iv_180d":0.0,"max_lift_180d":1.00052,"max_min_180d":1.152461,"p_90d":1.0,"iv_90d":1.4e-05}],"key_breakdowns_180d":{"pg1_gmv_quartile":[{"pg1_gmv_quartile":"Q4_High","n":12860,"pos":239,"share_pct":24.573405,"rate_pct":1.858476,"ci_lo_pct":1.639028,"ci_hi_pct":2.106677,"lift":1.035779,"woe":0.035769},{"pg1_gmv_quartile":"Q3_MidHigh","n":13357,"pos":245,"share_pct":25.523093,"rate_pct":1.834244,"ci_lo_pct":1.620141,"ci_hi_pct":2.076044,"lift":1.022274,"woe":0.022348},{"pg1_gmv_quartile":"Q1_Low","n":13151,"pos":237,"share_pct":25.129459,"rate_pct":1.802144,"ci_lo_pct":1.588457,"ci_hi_pct":2.043981,"lift":1.004384,"woe":0.004434},{"pg1_gmv_quartile":"Q2_MidLow","n":12965,"pos":218,"share_pct":24.774043,"rate_pct":1.68145,"ci_lo_pct":1.474012,"ci_hi_pct":1.917512,"lift":0.937117,"woe":-0.065932}],"pg1_basket_archetype":[{"pg1_basket_archetype":"Multi_Seller_Or_Split_Cart","n":1157,"pos":34,"share_pct":2.210842,"rate_pct":2.938634,"ci_lo_pct":2.110434,"ci_hi_pct":4.078306,"lift":1.63778,"woe":0.516606},{"pg1_basket_archetype":"Same_SKU_Bulk_3Plus","n":794,"pos":23,"share_pct":1.517207,"rate_pct":2.896725,"ci_lo_pct":1.937874,"ci_hi_pct":4.309164,"lift":1.614423,"woe":0.508515},{"pg1_basket_archetype":"Multi_SKU_Single_Seller","n":1101,"pos":26,"share_pct":2.103835,"rate_pct":2.36149,"ci_lo_pct":1.616565,"ci_hi_pct":3.437685,"lift":1.316122,"woe":0.296455},{"pg1_basket_archetype":"Same_SKU_Pair_2","n":2625,"pos":50,"share_pct":5.015956,"rate_pct":1.904762,"ci_lo_pct":1.447808,"ci_hi_pct":2.502276,"lift":1.061575,"woe":0.068025},{"pg1_basket_archetype":"Single_Item","n":46656,"pos":806,"share_pct":89.15216,"rate_pct":1.727538,"ci_lo_pct":1.613221,"ci_hi_pct":1.849803,"lift":0.962803,"woe":-0.040586}],"buyer_type_proxy":[{"buyer_type_proxy":"Bulk_SameSKU_Replenisher","n":746,"pos":23,"share_pct":1.425487,"rate_pct":3.08311,"ci_lo_pct":2.063086,"ci_hi_pct":4.583847,"lift":1.7183,"woe":0.572751},{"buyer_type_proxy":"Office_Hours_Boleto","n":5087,"pos":97,"share_pct":9.720444,"rate_pct":1.906821,"ci_lo_pct":1.565675,"ci_hi_pct":2.320549,"lift":1.062723,"woe":0.064412},{"buyer_type_proxy":"B2C_Household_Standard","n":44778,"pos":801,"share_pct":85.563602,"rate_pct":1.788825,"ci_lo_pct":1.67013,"ci_hi_pct":1.915791,"lift":0.99696,"woe":-0.005097},{"buyer_type_proxy":"Gift_Proxy","n":289,"pos":4,"share_pct":0.552233,"rate_pct":1.384083,"ci_lo_pct":0.539524,"ci_hi_pct":3.504117,"lift":0.771387,"woe":-0.150314},{"buyer_type_proxy":"B2B_Capex_Durable","n":1433,"pos":14,"share_pct":2.738234,"rate_pct":0.976971,"ci_lo_pct":0.582847,"ci_hi_pct":1.633226,"lift":0.544492,"woe":-0.58406}],"review_response_speed_tier":[{"review_response_speed_tier":"Responsive_12-72h","n":35857,"pos":667,"share_pct":68.762705,"rate_pct":1.860167,"ci_lo_pct":1.725387,"ci_hi_pct":2.00526,"lift":1.10353,"woe":0.098234},{"review_response_speed_tier":"Slow_3-7d","n":12157,"pos":162,"share_pct":23.313389,"rate_pct":1.332566,"ci_lo_pct":1.143563,"ci_hi_pct":1.552315,"lift":0.790534,"woe":-0.238383},{"review_response_speed_tier":"UltraFast_<=12h","n":1054,"pos":14,"share_pct":2.021248,"rate_pct":1.328273,"ci_lo_pct":0.792852,"ci_hi_pct":2.217188,"lift":0.787988,"woe":-0.210082},{"review_response_speed_tier":"No_Review","n":393,"pos":5,"share_pct":0.753653,"rate_pct":1.272265,"ci_lo_pct":0.544627,"ci_hi_pct":2.94328,"lift":0.754761,"woe":-0.194319},{"review_response_speed_tier":"Dormant_>7d","n":2685,"pos":31,"share_pct":5.149005,"rate_pct":1.154562,"ci_lo_pct":0.814573,"ci_hi_pct":1.634119,"lift":0.684935,"woe":-0.370798}],"voc_engagement_tier":[{"voc_engagement_tier":"Vocal_Promoter","n":14607,"pos":277,"share_pct":28.011736,"rate_pct":1.896351,"ci_lo_pct":1.687474,"ci_hi_pct":2.130523,"lift":1.124996,"woe":0.118345},{"voc_engagement_tier":"Silent_Detractor","n":1537,"pos":28,"share_pct":2.947494,"rate_pct":1.821731,"ci_lo_pct":1.263369,"ci_hi_pct":2.620318,"lift":1.080728,"woe":0.093039},{"voc_engagement_tier":"Silent_Promoter","n":26440,"pos":438,"share_pct":50.703793,"rate_pct":1.656581,"ci_lo_pct":1.509605,"ci_hi_pct":1.817602,"lift":0.982754,"woe":-0.019919},{"voc_engagement_tier":"Passive_3Star","n":4469,"pos":74,"share_pct":8.570168,"rate_pct":1.655851,"ci_lo_pct":1.3211,"ci_hi_pct":2.073643,"lift":0.982321,"woe":-0.014868},{"voc_engagement_tier":"No_Review","n":393,"pos":5,"share_pct":0.753653,"rate_pct":1.272265,"ci_lo_pct":0.544627,"ci_hi_pct":2.94328,"lift":0.754761,"woe":-0.194876},{"voc_engagement_tier":"Vocal_Detractor","n":4700,"pos":57,"share_pct":9.013155,"rate_pct":1.212766,"ci_lo_pct":0.937286,"ci_hi_pct":1.567932,"lift":0.719464,"woe":-0.32877}],"customer_sector":[{"customer_sector":"Personal_Care_Consumables","n":6326,"pos":130,"share_pct":12.087975,"rate_pct":2.055011,"ci_lo_pct":1.733397,"ci_hi_pct":2.434819,"lift":1.145313,"woe":0.137401},{"customer_sector":"Home_Living_DIY","n":14530,"pos":298,"share_pct":27.764508,"rate_pct":2.050929,"ci_lo_pct":1.832827,"ci_hi_pct":2.294378,"lift":1.143038,"woe":0.133254},{"customer_sector":"Fashion_Accessories","n":4640,"pos":86,"share_pct":8.866299,"rate_pct":1.853448,"ci_lo_pct":1.503321,"ci_hi_pct":2.283231,"lift":1.032977,"woe":0.034041},{"customer_sector":"Family_Baby_Pets","n":4755,"pos":85,"share_pct":9.086045,"rate_pct":1.787592,"ci_lo_pct":1.448047,"ci_hi_pct":2.204973,"lift":0.996273,"woe":-0.002737},{"customer_sector":"Leisure_Media_Sports","n":8966,"pos":159,"share_pct":17.132593,"rate_pct":1.773366,"ci_lo_pct":1.52011,"ci_hi_pct":2.06793,"lift":0.988345,"woe":-0.013547},{"customer_sector":"Tech_Appliances_Durable","n":9127,"pos":131,"share_pct":17.440238,"rate_pct":1.435302,"ci_lo_pct":1.210916,"ci_hi_pct":1.700551,"lift":0.799932,"woe":-0.227816},{"customer_sector":"Automotive","n":1761,"pos":23,"share_pct":3.36499,"rate_pct":1.306076,"ci_lo_pct":0.871873,"ci_hi_pct":1.95226,"lift":0.727911,"woe":-0.30601},{"customer_sector":"Unknown","n":969,"pos":12,"share_pct":1.851604,"rate_pct":1.23839,"ci_lo_pct":0.70981,"ci_hi_pct":2.15206,"lift":0.690188,"woe":-0.340829},{"customer_sector":"B2B_Office_Industrial","n":1259,"pos":15,"share_pct":2.405748,"rate_pct":1.191422,"ci_lo_pct":0.723333,"ci_hi_pct":1.956454,"lift":0.664011,"woe":-0.387881}],"geo_urban_tier":[{"geo_urban_tier":"1_SP_Capital","n":7692,"pos":181,"share_pct":14.698183,"rate_pct":2.353094,"ci_lo_pct":2.03738,"ci_hi_pct":2.716376,"lift":1.311443,"woe":0.277438},{"geo_urban_tier":"2_RJ_Capital","n":3700,"pos":76,"share_pct":7.070109,"rate_pct":2.054054,"ci_lo_pct":1.644288,"ci_hi_pct":2.563275,"lift":1.14478,"woe":0.142192},{"geo_urban_tier":"4_Interior","n":33191,"pos":553,"share_pct":63.422697,"rate_pct":1.666114,"ci_lo_pct":1.5339,"ci_hi_pct":1.809516,"lift":0.92857,"woe":-0.076614},{"geo_urban_tier":"3_Other_Capital","n":7750,"pos":129,"share_pct":14.809012,"rate_pct":1.664516,"ci_lo_pct":1.402691,"ci_hi_pct":1.974234,"lift":0.92768,"woe":-0.074675}],"shopping_clock_segment":[{"shopping_clock_segment":"LateNight_23-05","n":3760,"pos":83,"share_pct":7.184759,"rate_pct":2.207447,"ci_lo_pct":1.784311,"ci_hi_pct":2.728139,"lift":1.23027,"woe":0.214709},{"shopping_clock_segment":"EarlyMorning_06-08","n":1920,"pos":37,"share_pct":3.668813,"rate_pct":1.927083,"ci_lo_pct":1.401308,"ci_hi_pct":2.644839,"lift":1.074015,"woe":0.083305},{"shopping_clock_segment":"WorkHours_09-17","n":22878,"pos":427,"share_pct":43.716202,"rate_pct":1.866422,"ci_lo_pct":1.698962,"ci_hi_pct":2.050043,"lift":1.040207,"woe":0.038693},{"shopping_clock_segment":"Weekend","n":12135,"pos":212,"share_pct":23.188046,"rate_pct":1.747013,"ci_lo_pct":1.528716,"ci_hi_pct":1.995849,"lift":0.973657,"woe":-0.027474},{"shopping_clock_segment":"Evening_18-22","n":11640,"pos":180,"share_pct":22.24218,"rate_pct":1.546392,"ci_lo_pct":1.33769,"ci_hi_pct":1.787064,"lift":0.861846,"woe":-0.15108}],"pg1_price_tier_in_category":[{"pg1_price_tier_in_category":"Budget_<0.7x","n":15522,"pos":291,"share_pct":29.660062,"rate_pct":1.874758,"ci_lo_pct":1.672988,"ci_hi_pct":2.100343,"lift":1.044853,"woe":0.044813},{"pg1_price_tier_in_category":"Premium_>1.5x","n":16591,"pos":308,"share_pct":31.70275,"rate_pct":1.856428,"ci_lo_pct":1.661903,"ci_hi_pct":2.073242,"lift":1.034637,"woe":0.034708},{"pg1_price_tier_in_category":"Mid_0.7-1.5x","n":20220,"pos":340,"share_pct":38.637189,"rate_pct":1.681503,"ci_lo_pct":1.513236,"ci_hi_pct":1.868127,"lift":0.937147,"woe":-0.066185}]},"logit_180d_delivery":[{"feature":"const","coef":-4.439343,"se":0.089604,"OR":0.011804,"CI_lo":0.009903,"CI_hi":0.01407,"z":-49.544053,"p_value":0.0,"sig":"***"},{"feature":"basket_split_or_multiseller","coef":0.477925,"se":0.180027,"OR":1.612725,"CI_lo":1.133238,"CI_hi":2.295088,"z":2.654743,"p_value":0.007937,"sig":"**"},{"feature":"basket_multi_sku","coef":0.278134,"se":0.202932,"OR":1.320663,"CI_lo":0.88727,"CI_hi":1.965751,"z":1.370574,"p_value":0.170508,"sig":""},{"feature":"basket_bulk_3plus","coef":0.51714,"se":0.217214,"OR":1.677224,"CI_lo":1.095716,"CI_hi":2.567344,"z":2.380782,"p_value":0.017276,"sig":"*"},{"feature":"basket_pair_2","coef":0.090403,"se":0.148517,"OR":1.094615,"CI_lo":0.818171,"CI_hi":1.464465,"z":0.608706,"p_value":0.54272,"sig":""},{"feature":"sec_personal_care","coef":0.37606,"se":0.118439,"OR":1.456534,"CI_lo":1.154795,"CI_hi":1.837115,"z":3.175123,"p_value":0.001498,"sig":"**"},{"feature":"sec_home_living_diy","coef":0.334785,"se":0.098578,"OR":1.397639,"CI_lo":1.152088,"CI_hi":1.695527,"z":3.396145,"p_value":0.000683,"sig":"***"},{"feature":"sec_fashion_acc","coef":0.264477,"se":0.134732,"OR":1.302749,"CI_lo":1.000407,"CI_hi":1.696465,"z":1.962981,"p_value":0.049648,"sig":"*"},{"feature":"sec_family_baby_pets","coef":0.24358,"se":0.134741,"OR":1.275808,"CI_lo":0.979701,"CI_hi":1.661411,"z":1.80776,"p_value":0.070644,"sig":"."},{"feature":"sec_leisure_media","coef":0.235718,"se":0.111976,"OR":1.265817,"CI_lo":1.016381,"CI_hi":1.576467,"z":2.105073,"p_value":0.035285,"sig":"*"},{"feature":"sec_b2b_industrial","coef":-0.20114,"se":0.272287,"OR":0.817798,"CI_lo":0.479595,"CI_hi":1.394496,"z":-0.738705,"p_value":0.460086,"sig":""},{"feature":"geo_sp_capital","coef":0.403156,"se":0.089939,"OR":1.49654,"CI_lo":1.254678,"CI_hi":1.785024,"z":4.48256,"p_value":7e-06,"sig":"***"},{"feature":"geo_sp_interior","coef":0.165929,"se":0.080301,"OR":1.18049,"CI_lo":1.008579,"CI_hi":1.381702,"z":2.066344,"p_value":0.038796,"sig":"*"},{"feature":"geo_rj_capital","coef":0.28108,"se":0.125911,"OR":1.324559,"CI_lo":1.034894,"CI_hi":1.695301,"z":2.232372,"p_value":0.02559,"sig":"*"},{"feature":"pay_cc_6plus","coef":0.161083,"se":0.08912,"OR":1.174782,"CI_lo":0.986503,"CI_hi":1.398996,"z":1.807481,"p_value":0.070687,"sig":"."},{"feature":"pay_has_voucher","coef":0.176031,"se":0.155547,"OR":1.192475,"CI_lo":0.879118,"CI_hi":1.617527,"z":1.131686,"p_value":0.257766,"sig":""},{"feature":"clock_late_night","coef":0.215353,"se":0.116454,"OR":1.2403,"CI_lo":0.98719,"CI_hi":1.558305,"z":1.849251,"p_value":0.064422,"sig":"."},{"feature":"gmv_q4_high","coef":-0.007685,"se":0.080844,"OR":0.992344,"CI_lo":0.84693,"CI_hi":1.162725,"z":-0.095063,"p_value":0.924265,"sig":""},{"feature":"is_late_deliv","coef":-0.298117,"se":0.171729,"OR":0.742214,"CI_lo":0.530094,"CI_hi":1.039216,"z":-1.735969,"p_value":0.082569,"sig":"."}],"logit_180d_post_review":[{"feature":"const","coef":-4.81025,"se":0.115345,"OR":0.008146,"CI_lo":0.006498,"CI_hi":0.010212,"z":-41.70317,"p_value":0.0,"sig":"***"},{"feature":"basket_split_or_multiseller","coef":0.59908,"se":0.1841,"OR":1.820444,"CI_lo":1.269028,"CI_hi":2.61146,"z":3.254105,"p_value":0.001138,"sig":"**"},{"feature":"basket_multi_sku","coef":0.235379,"se":0.220269,"OR":1.265388,"CI_lo":0.821732,"CI_hi":1.948577,"z":1.068596,"p_value":0.285252,"sig":""},{"feature":"basket_bulk_3plus","coef":0.602667,"se":0.222839,"OR":1.826986,"CI_lo":1.180468,"CI_hi":2.827587,"z":2.704499,"p_value":0.006841,"sig":"**"},{"feature":"basket_pair_2","coef":0.175934,"se":0.150702,"OR":1.19236,"CI_lo":0.88742,"CI_hi":1.602084,"z":1.167429,"p_value":0.243037,"sig":""},{"feature":"sec_personal_care","coef":0.41481,"se":0.122556,"OR":1.514083,"CI_lo":1.190776,"CI_hi":1.925171,"z":3.384666,"p_value":0.000713,"sig":"***"},{"feature":"sec_home_living_diy","coef":0.36282,"se":0.102809,"OR":1.437378,"CI_lo":1.175059,"CI_hi":1.758256,"z":3.529065,"p_value":0.000417,"sig":"***"},{"feature":"sec_fashion_acc","coef":0.246199,"se":0.141405,"OR":1.279155,"CI_lo":0.969525,"CI_hi":1.687667,"z":1.741098,"p_value":0.081666,"sig":"."},{"feature":"sec_family_baby_pets","coef":0.252503,"se":0.140843,"OR":1.287244,"CI_lo":0.976731,"CI_hi":1.696471,"z":1.7928,"p_value":0.073005,"sig":"."},{"feature":"sec_leisure_media","coef":0.294905,"se":0.115581,"OR":1.342999,"CI_lo":1.070762,"CI_hi":1.684452,"z":2.551498,"p_value":0.010726,"sig":"*"},{"feature":"sec_b2b_industrial","coef":-0.098351,"se":0.273539,"OR":0.906331,"CI_lo":0.530212,"CI_hi":1.549257,"z":-0.359551,"p_value":0.719183,"sig":""},{"feature":"geo_sp_capital","coef":0.349442,"se":0.093668,"OR":1.418276,"CI_lo":1.180404,"CI_hi":1.704083,"z":3.730662,"p_value":0.000191,"sig":"***"},{"feature":"geo_sp_interior","coef":0.11813,"se":0.083288,"OR":1.12539,"CI_lo":0.95589,"CI_hi":1.324946,"z":1.418321,"p_value":0.156097,"sig":""},{"feature":"geo_rj_capital","coef":0.297083,"se":0.128573,"OR":1.345926,"CI_lo":1.046116,"CI_hi":1.731661,"z":2.310614,"p_value":0.020854,"sig":"*"},{"feature":"pay_cc_6plus","coef":0.190307,"se":0.091072,"OR":1.209621,"CI_lo":1.011879,"CI_hi":1.446005,"z":2.089633,"p_value":0.036651,"sig":"*"},{"feature":"pay_has_voucher","coef":0.154491,"se":0.162757,"OR":1.167063,"CI_lo":0.848312,"CI_hi":1.605586,"z":0.949211,"p_value":0.342513,"sig":""},{"feature":"clock_late_night","coef":0.238896,"se":0.119462,"OR":1.269846,"CI_lo":1.004766,"CI_hi":1.604862,"z":1.999761,"p_value":0.045526,"sig":"*"},{"feature":"gmv_q4_high","coef":0.007366,"se":0.083176,"OR":1.007393,"CI_lo":0.855853,"CI_hi":1.185766,"z":0.088556,"p_value":0.929435,"sig":""},{"feature":"is_late_deliv","coef":-0.077917,"se":0.182379,"OR":0.925041,"CI_lo":0.647023,"CI_hi":1.322521,"z":-0.427225,"p_value":0.669215,"sig":""},{"feature":"rev_resp_12_72h","coef":0.357608,"se":0.081669,"OR":1.429905,"CI_lo":1.218402,"CI_hi":1.678122,"z":4.378767,"p_value":1.2e-05,"sig":"***"},{"feature":"rev_resp_ultrafast","coef":0.158544,"se":0.288007,"OR":1.171804,"CI_lo":0.666351,"CI_hi":2.060662,"z":0.550488,"p_value":0.581985,"sig":""},{"feature":"voc_promoter","coef":0.133631,"se":0.079479,"OR":1.142971,"CI_lo":0.978098,"CI_hi":1.335637,"z":1.681336,"p_value":0.092698,"sig":"."},{"feature":"voc_detractor","coef":-0.371466,"se":0.145723,"OR":0.689722,"CI_lo":0.518363,"CI_hi":0.917728,"z":-2.549122,"p_value":0.010799,"sig":"*"},{"feature":"voc_repeat_kw","coef":0.029523,"se":0.163297,"OR":1.029963,"CI_lo":0.747864,"CI_hi":1.418471,"z":0.18079,"p_value":0.856533,"sig":""}],"logit_90d_post_review":[{"feature":"const","coef":-5.245299,"se":0.123407,"OR":0.005272,"CI_lo":0.00414,"CI_hi":0.006715,"z":-42.503933,"p_value":0.0,"sig":"***"},{"feature":"basket_split_or_multiseller","coef":0.873461,"se":0.185092,"OR":2.395187,"CI_lo":1.666438,"CI_hi":3.442624,"z":4.719074,"p_value":2e-06,"sig":"***"},{"feature":"basket_multi_sku","coef":0.377314,"se":0.236411,"OR":1.458363,"CI_lo":0.917554,"CI_hi":2.317925,"z":1.596007,"p_value":0.110487,"sig":""},{"feature":"basket_bulk_3plus","coef":0.657463,"se":0.238807,"OR":1.929889,"CI_lo":1.208536,"CI_hi":3.081806,"z":2.753112,"p_value":0.005903,"sig":"**"},{"feature":"basket_pair_2","coef":0.268008,"se":0.15911,"OR":1.307357,"CI_lo":0.957105,"CI_hi":1.785784,"z":1.684418,"p_value":0.092101,"sig":"."},{"feature":"sec_personal_care","coef":0.294568,"se":0.133899,"OR":1.342546,"CI_lo":1.032652,"CI_hi":1.745439,"z":2.199922,"p_value":0.027812,"sig":"*"},{"feature":"sec_home_living_diy","coef":0.3077,"se":0.110128,"OR":1.360293,"CI_lo":1.096204,"CI_hi":1.688005,"z":2.794025,"p_value":0.005206,"sig":"**"},{"feature":"sec_fashion_acc","coef":0.178453,"se":0.154111,"OR":1.195367,"CI_lo":0.883734,"CI_hi":1.61689,"z":1.157951,"p_value":0.246884,"sig":""},{"feature":"sec_family_baby_pets","coef":0.183582,"se":0.155971,"OR":1.201514,"CI_lo":0.885046,"CI_hi":1.631142,"z":1.177029,"p_value":0.239184,"sig":""},{"feature":"sec_leisure_media","coef":0.234809,"se":0.125181,"OR":1.264667,"CI_lo":0.989514,"CI_hi":1.616331,"z":1.875753,"p_value":0.060689,"sig":"."},{"feature":"sec_b2b_industrial","coef":0.097106,"se":0.247355,"OR":1.101977,"CI_lo":0.678615,"CI_hi":1.789459,"z":0.392576,"p_value":0.694633,"sig":""},{"feature":"geo_sp_capital","coef":0.307647,"se":0.102185,"OR":1.360221,"CI_lo":1.113345,"CI_hi":1.661839,"z":3.010697,"p_value":0.002606,"sig":"**"},{"feature":"geo_sp_interior","coef":0.09172,"se":0.09117,"OR":1.096058,"CI_lo":0.916704,"CI_hi":1.310503,"z":1.006032,"p_value":0.3144,"sig":""},{"feature":"geo_rj_capital","coef":0.215651,"se":0.146394,"OR":1.240669,"CI_lo":0.931204,"CI_hi":1.652978,"z":1.473084,"p_value":0.140728,"sig":""},{"feature":"pay_cc_6plus","coef":0.137816,"se":0.10336,"OR":1.147765,"CI_lo":0.937287,"CI_hi":1.405507,"z":1.333362,"p_value":0.182413,"sig":""},{"feature":"pay_has_voucher","coef":0.202335,"se":0.178,"OR":1.224258,"CI_lo":0.863693,"CI_hi":1.735349,"z":1.136715,"p_value":0.255657,"sig":""},{"feature":"clock_late_night","coef":0.219544,"se":0.134838,"OR":1.245508,"CI_lo":0.956252,"CI_hi":1.622262,"z":1.628203,"p_value":0.103482,"sig":""},{"feature":"gmv_q4_high","coef":-0.121759,"se":0.093558,"OR":0.885361,"CI_lo":0.737028,"CI_hi":1.063549,"z":-1.30143,"p_value":0.193111,"sig":""},{"feature":"is_late_deliv","coef":-0.237394,"se":0.18278,"OR":0.788681,"CI_lo":0.551212,"CI_hi":1.128454,"z":-1.298796,"p_value":0.194014,"sig":""},{"feature":"rev_resp_12_72h","coef":0.347848,"se":0.089448,"OR":1.416017,"CI_lo":1.18831,"CI_hi":1.687357,"z":3.888809,"p_value":0.000101,"sig":"***"},{"feature":"rev_resp_ultrafast","coef":0.571998,"se":0.256008,"OR":1.771804,"CI_lo":1.072757,"CI_hi":2.926374,"z":2.234301,"p_value":0.025463,"sig":"*"},{"feature":"voc_promoter","coef":0.147905,"se":0.088055,"OR":1.159403,"CI_lo":0.975622,"CI_hi":1.377803,"z":1.679683,"p_value":0.093019,"sig":"."},{"feature":"voc_detractor","coef":-0.329204,"se":0.152174,"OR":0.719496,"CI_lo":0.533946,"CI_hi":0.969526,"z":-2.163337,"p_value":0.030515,"sig":"*"},{"feature":"voc_repeat_kw","coef":0.122491,"se":0.175611,"OR":1.130309,"CI_lo":0.801155,"CI_hi":1.594694,"z":0.697512,"p_value":0.485483,"sig":""}],"oot_metrics":[{"label":"90d OOT (2017→2018H1) | t0_delivery","train_n":39693,"test_n":33389,"test_base_pct":1.072209,"auc":0.566175,"top5_rate_pct":2.216896,"top5_lift":2.067596,"top5_capture_pct":10.335196,"top10_rate_pct":1.767525,"top10_lift":1.648489,"top10_capture_pct":16.480447,"top20_rate_pct":1.512655,"top20_lift":1.410784,"top20_capture_pct":28.212291,"top30_rate_pct":1.317891,"top30_lift":1.229136,"top30_capture_pct":36.871508},{"label":"90d OOT (2017→2018H1) | t0_post_review","train_n":39545,"test_n":33268,"test_base_pct":0.934832,"auc":0.566536,"top5_rate_pct":1.623572,"top5_lift":1.736752,"top5_capture_pct":8.681672,"top10_rate_pct":1.473241,"top10_lift":1.575942,"top10_capture_pct":15.755627,"top20_rate_pct":1.187434,"top20_lift":1.270211,"top20_capture_pct":25.401929,"top30_rate_pct":1.252505,"top30_lift":1.339818,"top30_capture_pct":40.192926},{"label":"180d OOT (Q1-Q3'17→Q4'17-Mar'18) | t0_delivery","train_n":23879,"test_n":28454,"test_base_pct":1.627188,"auc":0.556933,"top5_rate_pct":2.742616,"top5_lift":1.685495,"top5_capture_pct":8.423326,"top10_rate_pct":2.249561,"top10_lift":1.382484,"top10_capture_pct":13.822894,"top20_rate_pct":2.249561,"top20_lift":1.382484,"top20_capture_pct":27.645788,"top30_rate_pct":2.073571,"top30_lift":1.274328,"top30_capture_pct":38.228942},{"label":"180d OOT (Q1-Q3'17→Q4'17-Mar'18) | t0_post_review","train_n":23790,"test_n":28356,"test_base_pct":1.509381,"auc":0.57159,"top5_rate_pct":2.046577,"top5_lift":1.355905,"top5_capture_pct":6.775701,"top10_rate_pct":2.328042,"top10_lift":1.542382,"top10_capture_pct":15.420561,"top20_rate_pct":2.133662,"top20_lift":1.413601,"top20_capture_pct":28.271028,"top30_rate_pct":2.033858,"top30_lift":1.347479,"top30_capture_pct":40.420561}],"oot_deciles_90d_delivery":[{"decile":1,"n":3339,"pos":59,"rate_pct":1.766996,"cum_pop_pct":10.000299,"cum_capture_pct":16.480447,"lift":1.647995},{"decile":2,"n":3339,"pos":42,"rate_pct":1.257862,"cum_pop_pct":20.000599,"cum_capture_pct":28.212291,"lift":1.173149},{"decile":3,"n":3339,"pos":31,"rate_pct":0.928422,"cum_pop_pct":30.000898,"cum_capture_pct":36.871508,"lift":0.865896},{"decile":4,"n":3339,"pos":31,"rate_pct":0.928422,"cum_pop_pct":40.001198,"cum_capture_pct":45.530726,"lift":0.865896},{"decile":5,"n":3339,"pos":48,"rate_pct":1.437556,"cum_pop_pct":50.001497,"cum_capture_pct":58.938547,"lift":1.340742},{"decile":6,"n":3338,"pos":37,"rate_pct":1.108448,"cum_pop_pct":59.998802,"cum_capture_pct":69.273743,"lift":1.033798},{"decile":7,"n":3339,"pos":23,"rate_pct":0.688829,"cum_pop_pct":69.999102,"cum_capture_pct":75.698324,"lift":0.642439},{"decile":8,"n":3339,"pos":40,"rate_pct":1.197963,"cum_pop_pct":79.999401,"cum_capture_pct":86.871508,"lift":1.117285},{"decile":9,"n":3339,"pos":23,"rate_pct":0.688829,"cum_pop_pct":89.999701,"cum_capture_pct":93.296089,"lift":0.642439},{"decile":10,"n":3339,"pos":24,"rate_pct":0.718778,"cum_pop_pct":100.0,"cum_capture_pct":100.0,"lift":0.670371}],"oot_deciles_90d_post_review":[{"decile":1,"n":3327,"pos":49,"rate_pct":1.472798,"cum_pop_pct":10.000601,"cum_capture_pct":15.755627,"lift":1.575468},{"decile":2,"n":3327,"pos":30,"rate_pct":0.901713,"cum_pop_pct":20.001202,"cum_capture_pct":25.401929,"lift":0.964572},{"decile":3,"n":3327,"pos":46,"rate_pct":1.382627,"cum_pop_pct":30.001804,"cum_capture_pct":40.192926,"lift":1.479011},{"decile":4,"n":3326,"pos":31,"rate_pct":0.932051,"cum_pop_pct":39.999399,"cum_capture_pct":50.160772,"lift":0.997024},{"decile":5,"n":3327,"pos":30,"rate_pct":0.901713,"cum_pop_pct":50.0,"cum_capture_pct":59.807074,"lift":0.964572},{"decile":6,"n":3327,"pos":33,"rate_pct":0.991885,"cum_pop_pct":60.000601,"cum_capture_pct":70.418006,"lift":1.061029},{"decile":7,"n":3326,"pos":14,"rate_pct":0.420926,"cum_pop_pct":69.998196,"cum_capture_pct":74.919614,"lift":0.450269},{"decile":8,"n":3327,"pos":28,"rate_pct":0.841599,"cum_pop_pct":79.998798,"cum_capture_pct":83.92283,"lift":0.900267},{"decile":9,"n":3327,"pos":29,"rate_pct":0.871656,"cum_pop_pct":89.999399,"cum_capture_pct":93.247588,"lift":0.93242},{"decile":10,"n":3327,"pos":21,"rate_pct":0.631199,"cum_pop_pct":100.0,"cum_capture_pct":100.0,"lift":0.675201}],"sector_matrix":[{"customer_sector":"Personal_Care_Consumables","n_180d":6326,"pos_180d":130,"rate_180d_pct":2.055011,"ci180_lo":1.733397,"ci180_hi":2.434819,"n_90d":8951,"rate_90d_pct":1.195397,"n_rep":249,"med_days_to_2nd":76.793322,"ret_30d_pct":25.702811,"same_sector_pct":53.012048,"same_cat_pct":45.381526,"same_seller_pct":30.120482,"same_sku_pct":19.277108,"pg1_med_gmv":89.9,"pg2_med_gmv":84.9},{"customer_sector":"Home_Living_DIY","n_180d":14530,"pos_180d":298,"rate_180d_pct":2.050929,"ci180_lo":1.832827,"ci180_hi":2.294378,"n_90d":19761,"rate_90d_pct":1.305602,"n_rep":649,"med_days_to_2nd":76.104769,"ret_30d_pct":29.583975,"same_sector_pct":59.938367,"same_cat_pct":34.822804,"same_seller_pct":19.260401,"same_sku_pct":10.015408,"pg1_med_gmv":89.0,"pg2_med_gmv":89.9},{"customer_sector":"Fashion_Accessories","n_180d":4640,"pos_180d":86,"rate_180d_pct":1.853448,"ci180_lo":1.503321,"ci180_hi":2.283231,"n_90d":6544,"rate_90d_pct":1.161369,"n_rep":188,"med_days_to_2nd":70.148003,"ret_30d_pct":36.702128,"same_sector_pct":49.468085,"same_cat_pct":44.680851,"same_seller_pct":28.723404,"same_sku_pct":11.170213,"pg1_med_gmv":89.0,"pg2_med_gmv":84.9},{"customer_sector":"Family_Baby_Pets","n_180d":4755,"pos_180d":85,"rate_180d_pct":1.787592,"ci180_lo":1.448047,"ci180_hi":2.204973,"n_90d":6313,"rate_90d_pct":1.077142,"n_rep":158,"med_days_to_2nd":77.72875,"ret_30d_pct":27.848101,"same_sector_pct":39.240506,"same_cat_pct":31.64557,"same_seller_pct":24.683544,"same_sku_pct":10.126582,"pg1_med_gmv":90.485,"pg2_med_gmv":78.365},{"customer_sector":"Leisure_Media_Sports","n_180d":8966,"pos_180d":159,"rate_180d_pct":1.773366,"ci180_lo":1.52011,"ci180_hi":2.06793,"n_90d":12206,"rate_90d_pct":1.089628,"n_rep":316,"med_days_to_2nd":79.444109,"ret_30d_pct":24.050633,"same_sector_pct":43.670886,"same_cat_pct":40.506329,"same_seller_pct":27.531646,"same_sku_pct":18.037975,"pg1_med_gmv":96.25,"pg2_med_gmv":85.9},{"customer_sector":"Tech_Appliances_Durable","n_180d":9127,"pos_180d":131,"rate_180d_pct":1.435302,"ci180_lo":1.210916,"ci180_hi":1.700551,"n_90d":13209,"rate_90d_pct":0.89333,"n_rep":289,"med_days_to_2nd":83.80213,"ret_30d_pct":28.373702,"same_sector_pct":46.366782,"same_cat_pct":36.678201,"same_seller_pct":23.875433,"same_sku_pct":16.262976,"pg1_med_gmv":55.0,"pg2_med_gmv":84.89},{"customer_sector":"Automotive","n_180d":1761,"pos_180d":23,"rate_180d_pct":1.306076,"ci180_lo":0.871873,"ci180_hi":1.95226,"n_90d":2711,"rate_90d_pct":1.032829,"n_rep":58,"med_days_to_2nd":56.638212,"ret_30d_pct":31.034483,"same_sector_pct":44.827586,"same_cat_pct":44.827586,"same_seller_pct":29.310345,"same_sku_pct":8.62069,"pg1_med_gmv":65.99,"pg2_med_gmv":112.845},{"customer_sector":"Unknown","n_180d":969,"pos_180d":12,"rate_180d_pct":1.23839,"ci180_lo":0.70981,"ci180_hi":2.15206,"n_90d":1221,"rate_90d_pct":0.737101,"n_rep":28,"med_days_to_2nd":49.630394,"ret_30d_pct":28.571429,"same_sector_pct":14.285714,"same_cat_pct":14.285714,"same_seller_pct":21.428571,"same_sku_pct":7.142857,"pg1_med_gmv":52.25,"pg2_med_gmv":76.745},{"customer_sector":"B2B_Office_Industrial","n_180d":1259,"pos_180d":15,"rate_180d_pct":1.191422,"ci180_lo":0.723333,"ci180_hi":1.956454,"n_90d":2166,"rate_90d_pct":1.061865,"n_rep":46,"med_days_to_2nd":52.236273,"ret_30d_pct":34.782609,"same_sector_pct":23.913043,"same_cat_pct":23.913043,"same_seller_pct":21.73913,"same_sku_pct":10.869565,"pg1_med_gmv":140.67,"pg2_med_gmv":109.98}],"sector_transition_pct":{"Personal_Care_Consumables":{"Personal_Care_Consumables":53.01,"Home_Living_DIY":14.46,"Fashion_Accessories":5.62,"Family_Baby_Pets":2.81,"Leisure_Media_Sports":11.24,"Tech_Appliances_Durable":8.03,"Automotive":1.2,"Unknown":2.01,"B2B_Office_Industrial":1.61},"Home_Living_DIY":{"Personal_Care_Consumables":6.16,"Home_Living_DIY":59.94,"Fashion_Accessories":5.24,"Family_Baby_Pets":7.55,"Leisure_Media_Sports":7.09,"Tech_Appliances_Durable":8.17,"Automotive":2.31,"Unknown":1.23,"B2B_Office_Industrial":2.31},"Fashion_Accessories":{"Personal_Care_Consumables":5.85,"Home_Living_DIY":18.09,"Fashion_Accessories":49.47,"Family_Baby_Pets":3.19,"Leisure_Media_Sports":10.11,"Tech_Appliances_Durable":9.57,"Automotive":1.06,"Unknown":0.53,"B2B_Office_Industrial":2.13},"Family_Baby_Pets":{"Personal_Care_Consumables":4.43,"Home_Living_DIY":21.52,"Fashion_Accessories":7.59,"Family_Baby_Pets":39.24,"Leisure_Media_Sports":10.13,"Tech_Appliances_Durable":10.76,"Automotive":2.53,"Unknown":0.0,"B2B_Office_Industrial":3.8},"Leisure_Media_Sports":{"Personal_Care_Consumables":9.18,"Home_Living_DIY":17.72,"Fashion_Accessories":10.13,"Family_Baby_Pets":6.01,"Leisure_Media_Sports":43.67,"Tech_Appliances_Durable":9.49,"Automotive":1.58,"Unknown":0.32,"B2B_Office_Industrial":1.9},"Tech_Appliances_Durable":{"Personal_Care_Consumables":9.34,"Home_Living_DIY":19.72,"Fashion_Accessories":5.54,"Family_Baby_Pets":4.5,"Leisure_Media_Sports":8.65,"Tech_Appliances_Durable":46.37,"Automotive":1.73,"Unknown":1.04,"B2B_Office_Industrial":3.11},"Automotive":{"Personal_Care_Consumables":1.72,"Home_Living_DIY":15.52,"Fashion_Accessories":10.34,"Family_Baby_Pets":3.45,"Leisure_Media_Sports":6.9,"Tech_Appliances_Durable":12.07,"Automotive":44.83,"Unknown":0.0,"B2B_Office_Industrial":5.17},"Unknown":{"Personal_Care_Consumables":7.14,"Home_Living_DIY":21.43,"Fashion_Accessories":10.71,"Family_Baby_Pets":3.57,"Leisure_Media_Sports":17.86,"Tech_Appliances_Durable":21.43,"Automotive":0.0,"Unknown":14.29,"B2B_Office_Industrial":3.57},"B2B_Office_Industrial":{"Personal_Care_Consumables":8.7,"Home_Living_DIY":39.13,"Fashion_Accessories":4.35,"Family_Baby_Pets":2.17,"Leisure_Media_Sports":8.7,"Tech_Appliances_Durable":6.52,"Automotive":6.52,"Unknown":0.0,"B2B_Office_Industrial":23.91}},"first_attempt_recovery_180d":[{"first_attempt_status":"canceled","n":367,"pos":11,"rate_pct":2.997275,"lift_vs_delivered":1.542072},{"first_attempt_status":"shipped","n":658,"pos":14,"rate_pct":2.12766,"lift_vs_delivered":1.094662},{"first_attempt_status":"delivered","n":56131,"pos":1091,"rate_pct":1.943667,"lift_vs_delivered":1.0},{"first_attempt_status":"unavailable","n":522,"pos":4,"rate_pct":0.766284,"lift_vs_delivered":0.394246},{"first_attempt_status":"processing","n":269,"pos":1,"rate_pct":0.371747,"lift_vs_delivered":0.191261}],"scorecards":{"stage1_180d_p":0.0,"stage1_180d":[{"tier":"Tier_1_Hot_Priority","n":3399,"share_pct":6.494946,"pos":95,"rate_pct":2.79494,"ci_lo_pct":2.291865,"ci_hi_pct":3.404594,"lift":1.557695,"capture_pct":10.117146,"cum_share_pct":6.494946,"cum_capture_pct":10.117146},{"tier":"Tier_2_Warm_Nurture","n":10374,"share_pct":19.823056,"pos":215,"rate_pct":2.072489,"ci_lo_pct":1.815566,"ci_hi_pct":2.364893,"lift":1.155054,"capture_pct":22.896699,"cum_share_pct":26.318002,"cum_capture_pct":33.013845},{"tier":"Tier_3_Standard_LowTouch","n":35683,"share_pct":68.184511,"pos":599,"rate_pct":1.678671,"ci_lo_pct":1.55048,"ci_hi_pct":1.817264,"lift":0.935568,"capture_pct":63.791267,"cum_share_pct":94.502513,"cum_capture_pct":96.805112},{"tier":"Tier_4_Suppress_Low_Yield","n":2877,"share_pct":5.497487,"pos":30,"rate_pct":1.042753,"ci_lo_pct":0.731395,"ci_hi_pct":1.484675,"lift":0.581154,"capture_pct":3.194888,"cum_share_pct":100.0,"cum_capture_pct":100.0}],"stage1_90d_train2017_p":0.039093,"stage1_90d_train2017":[{"tier":"Tier_1_Hot_Priority","n":2637,"share_pct":6.643489,"pos":44,"rate_pct":1.668563,"ci_lo_pct":1.245301,"ci_hi_pct":2.232434,"lift":1.433555,"capture_pct":9.52381,"cum_share_pct":6.643489,"cum_capture_pct":9.52381},{"tier":"Tier_2_Warm_Nurture","n":7909,"share_pct":19.925428,"pos":98,"rate_pct":1.239095,"ci_lo_pct":1.01788,"ci_hi_pct":1.507653,"lift":1.064575,"capture_pct":21.212121,"cum_share_pct":26.568916,"cum_capture_pct":30.735931},{"tier":"Tier_3_Standard_LowTouch","n":27072,"share_pct":68.203462,"pos":302,"rate_pct":1.115544,"ci_lo_pct":0.997185,"ci_hi_pct":1.247774,"lift":0.958426,"capture_pct":65.367965,"cum_share_pct":94.772378,"cum_capture_pct":96.103896},{"tier":"Tier_4_Suppress_Low_Yield","n":2075,"share_pct":5.227622,"pos":18,"rate_pct":0.86747,"ci_lo_pct":0.54942,"ci_hi_pct":1.367102,"lift":0.745292,"capture_pct":3.896104,"cum_share_pct":100.0,"cum_capture_pct":100.0}],"stage1_90d_oot2018_p":0.0,"stage1_90d_oot2018":[{"tier":"Tier_1_Hot_Priority","n":1990,"share_pct":5.960047,"pos":49,"rate_pct":2.462312,"ci_lo_pct":1.867525,"ci_hi_pct":3.240276,"lift":2.296484,"capture_pct":13.687151,"cum_share_pct":5.960047,"cum_capture_pct":13.687151},{"tier":"Tier_2_Warm_Nurture","n":6552,"share_pct":19.623229,"pos":79,"rate_pct":1.205739,"ci_lo_pct":0.968592,"ci_hi_pct":1.500069,"lift":1.124537,"capture_pct":22.067039,"cum_share_pct":25.583276,"cum_capture_pct":35.75419},{"tier":"Tier_3_Standard_LowTouch","n":22378,"share_pct":67.022073,"pos":208,"rate_pct":0.929484,"ci_lo_pct":0.811908,"ci_hi_pct":1.063905,"lift":0.866887,"capture_pct":58.100559,"cum_share_pct":92.605349,"cum_capture_pct":93.854749},{"tier":"Tier_4_Suppress_Low_Yield","n":2469,"share_pct":7.394651,"pos":22,"rate_pct":0.891049,"ci_lo_pct":0.589175,"ci_hi_pct":1.345501,"lift":0.83104,"capture_pct":6.145251,"cum_share_pct":100.0,"cum_capture_pct":100.0}],"stage2_180d_p":0.0,"stage2_180d":[{"tier":"Tier_1_Hot_Priority","n":5150,"share_pct":9.876117,"pos":137,"rate_pct":2.660194,"ci_lo_pct":2.254741,"ci_hi_pct":3.136218,"lift":1.57814,"capture_pct":15.585893,"cum_share_pct":9.876117,"cum_capture_pct":15.585893},{"tier":"Tier_2_Warm_Nurture","n":25036,"share_pct":48.011353,"pos":460,"rate_pct":1.837354,"ci_lo_pct":1.678237,"ci_hi_pct":2.011249,"lift":1.089996,"capture_pct":52.332196,"cum_share_pct":57.88747,"cum_capture_pct":67.918089},{"tier":"Tier_3_Standard_LowTouch","n":15896,"share_pct":30.483642,"pos":214,"rate_pct":1.346251,"ci_lo_pct":1.178489,"ci_hi_pct":1.537522,"lift":0.798653,"capture_pct":24.345848,"cum_share_pct":88.371112,"cum_capture_pct":92.263936},{"tier":"Tier_4A_Suppress_Low_Yield","n":1364,"share_pct":2.615733,"pos":11,"rate_pct":0.806452,"ci_lo_pct":0.450902,"ci_hi_pct":1.438313,"lift":0.478421,"capture_pct":1.251422,"cum_share_pct":90.986845,"cum_capture_pct":93.515358},{"tier":"Tier_4B_CSKH_Recovery","n":4700,"share_pct":9.013155,"pos":57,"rate_pct":1.212766,"ci_lo_pct":0.937286,"ci_hi_pct":1.567932,"lift":0.719464,"capture_pct":6.484642,"cum_share_pct":100.0,"cum_capture_pct":100.0}],"stage2_90d_train2017_p":0.004054,"stage2_90d_train2017":[{"tier":"Tier_1_Hot_Priority","n":4056,"share_pct":10.25667,"pos":61,"rate_pct":1.503945,"ci_lo_pct":1.172645,"ci_hi_pct":1.927019,"lift":1.436558,"capture_pct":14.7343,"cum_share_pct":10.25667,"cum_capture_pct":14.7343},{"tier":"Tier_2_Warm_Nurture","n":19151,"share_pct":48.428373,"pos":213,"rate_pct":1.112213,"ci_lo_pct":0.973178,"ci_hi_pct":1.270857,"lift":1.062379,"capture_pct":51.449275,"cum_share_pct":58.685042,"cum_capture_pct":66.183575},{"tier":"Tier_3_Standard_LowTouch","n":12069,"share_pct":30.519661,"pos":104,"rate_pct":0.861712,"ci_lo_pct":0.711736,"ci_hi_pct":1.042958,"lift":0.823101,"capture_pct":25.120773,"cum_share_pct":89.204704,"cum_capture_pct":91.304348},{"tier":"Tier_4A_Suppress_Low_Yield","n":982,"share_pct":2.483247,"pos":6,"rate_pct":0.610998,"ci_lo_pct":0.280318,"ci_hi_pct":1.326579,"lift":0.583621,"capture_pct":1.449275,"cum_share_pct":91.68795,"cum_capture_pct":92.753623},{"tier":"Tier_4B_CSKH_Recovery","n":3287,"share_pct":8.31205,"pos":30,"rate_pct":0.912686,"ci_lo_pct":0.640062,"ci_hi_pct":1.299912,"lift":0.871792,"capture_pct":7.246377,"cum_share_pct":100.0,"cum_capture_pct":100.0}],"stage2_90d_oot2018_p":0.0,"stage2_90d_oot2018":[{"tier":"Tier_1_Hot_Priority","n":2845,"share_pct":8.551761,"pos":62,"rate_pct":2.179262,"ci_lo_pct":1.703734,"ci_hi_pct":2.783756,"lift":2.33118,"capture_pct":19.935691,"cum_share_pct":8.551761,"cum_capture_pct":19.935691},{"tier":"Tier_2_Warm_Nurture","n":15097,"share_pct":45.379945,"pos":139,"rate_pct":0.920713,"ci_lo_pct":0.780352,"ci_hi_pct":1.086044,"lift":0.984896,"capture_pct":44.694534,"cum_share_pct":53.931706,"cum_capture_pct":64.630225},{"tier":"Tier_3_Standard_LowTouch","n":10164,"share_pct":30.551882,"pos":78,"rate_pct":0.767414,"ci_lo_pct":0.615378,"ci_hi_pct":0.956651,"lift":0.820911,"capture_pct":25.080386,"cum_share_pct":84.483588,"cum_capture_pct":89.710611},{"tier":"Tier_4A_Suppress_Low_Yield","n":1170,"share_pct":3.516893,"pos":8,"rate_pct":0.683761,"ci_lo_pct":0.346873,"ci_hi_pct":1.343429,"lift":0.731426,"capture_pct":2.572347,"cum_share_pct":88.000481,"cum_capture_pct":92.282958},{"tier":"Tier_4B_CSKH_Recovery","n":3992,"share_pct":11.999519,"pos":24,"rate_pct":0.601202,"ci_lo_pct":0.404346,"ci_hi_pct":0.893039,"lift":0.643113,"capture_pct":7.717042,"cum_share_pct":100.0,"cum_capture_pct":100.0}]},"ab_test_power":[{"segment":"All_Customers_90d","baseline_pct":1.122027,"relative_lift_pct":25.0,"target_pct":1.402534,"sample_per_arm":24864,"total_sample":49728},{"segment":"All_Customers_90d","baseline_pct":1.122027,"relative_lift_pct":50.0,"target_pct":1.683041,"sample_per_arm":6896,"total_sample":13792},{"segment":"All_Customers_90d","baseline_pct":1.122027,"relative_lift_pct":100.0,"target_pct":2.244055,"sample_per_arm":2063,"total_sample":4126},{"segment":"Stage1_Tier1_90d_OOT","baseline_pct":2.462312,"relative_lift_pct":25.0,"target_pct":3.077889,"sample_per_arm":11157,"total_sample":22314},{"segment":"Stage1_Tier1_90d_OOT","baseline_pct":2.462312,"relative_lift_pct":50.0,"target_pct":3.693467,"sample_per_arm":3089,"total_sample":6178},{"segment":"Stage1_Tier1_90d_OOT","baseline_pct":2.462312,"relative_lift_pct":100.0,"target_pct":4.924623,"sample_per_arm":920,"total_sample":1840}]};
+const tip = document.getElementById('tip');
+const ns = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, text = null) => {
+  const n = document.createElementNS(ns, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text !== null) n.textContent = text;
+  return n;
+};
+const showTip = (e, html) => {
+  tip.innerHTML = html;
+  tip.style.display = 'block';
+  tip.style.left = Math.min(window.innerWidth - 210, e.clientX + 12) + 'px';
+  tip.style.top = (e.clientY + 12) + 'px';
+};
+const hideTip = () => { tip.style.display = 'none'; };
+
+// KPIs
+const m = DATA.meta;
+const s1o = DATA.scorecards.stage1_90d_oot2018[0];
+const s2o = DATA.scorecards.stage2_90d_oot2018[0];
+const kpis = [
+  ['Tổng khách lần 1', m.total_pg1_customers.toLocaleString('en-US'), `${m.total_repeat_customers_all_time.toLocaleString('en-US')} khách mua lần 2 (${m.repeat_all_time_pct}%)`],
+  ['Nền 180d (công bằng)', `${m.c180_deliv_rate_pct}%`, `${m.c180_deliv_pos}/${m.c180_deliv_n.toLocaleString('en-US')} khách`],
+  ['Mua sau review', `${m.pct_repeaters_bought_after_review}%`, `Chỉ ${m.pct_repeaters_bought_before_review}% mua trước review`],
+  ['Stage 1 Tier 1 (OOT)', `${s1o.rate_pct.toFixed(2)}%`, `${s1o.lift.toFixed(2)}× nền (${s1o.share_pct.toFixed(1)}% KH → bắt ${s1o.capture_pct.toFixed(1)}%)`],
+  ['Stage 2 Tier 1 (OOT)', `${s2o.rate_pct.toFixed(2)}%`, `${s2o.lift.toFixed(2)}× nền (${s2o.share_pct.toFixed(1)}% KH → bắt ${s2o.capture_pct.toFixed(1)}%)`],
+  ['Trung vị ngày lần 2', `${m.journey_median_days_to_2nd}d`, `${m.journey_same_seller_pct}% cùng shop · ${m.journey_same_sku_pct}% đúng SKU`],
+];
+document.getElementById('kpis').innerHTML = kpis.map(([l,v,s]) =>
+  `<div class="kpi"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sub">${s}</div></div>`
+).join('');
+
+// Tabs
+document.querySelectorAll('nav.tabs .tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('nav.tabs .tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+// 1. Forest plot
+function renderForest(rows) {
+  const svg = document.getElementById('svg-forest');
+  svg.innerHTML = '';
+  const data = rows.filter(r => r.feature !== 'const').sort((a,b) => a.OR - b.OR);
+  const L = 195, R = 855, T = 24, B = 512;
+  const minLog = Math.log(0.45), maxLog = Math.log(3.1);
+  const sx = v => L + (Math.log(v) - minLog) / (maxLog - minLog) * (R - L);
+  const step = (B - T) / Math.max(data.length, 1);
+
+  [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0].forEach(tk => {
+    const x = sx(tk);
+    svg.appendChild(el('line', {
+      x1: x, x2: x, y1: T, y2: B,
+      stroke: tk === 1.0 ? 'var(--c-muted)' : 'var(--c-border)',
+      'stroke-width': tk === 1.0 ? 1.4 : 0.8,
+      'stroke-dasharray': tk === 1.0 ? '4,4' : '',
+    }));
+    svg.appendChild(el('text', { x, y: B + 18, fill: 'var(--c-muted)', 'font-size': 11, 'text-anchor': 'middle' }, tk.toString()));
+  });
+  svg.appendChild(el('text', { x: (L + R) / 2, y: B + 39, fill: 'var(--c-muted)', 'font-size': 12, 'text-anchor': 'middle' }, 'Adjusted Odds Ratio (log scale, Wald 95% CI)'));
+
+  data.forEach((d, i) => {
+    const y = B - (i + 0.5) * step;
+    const col = (d.CI_lo > 1 && d.p_value < 0.05) ? 'var(--c-success)' : ((d.CI_hi < 1 && d.p_value < 0.05) ? 'var(--c-destructive)' : 'var(--c-muted)');
+    const g = el('g', { style: 'cursor:pointer' });
+    g.appendChild(el('rect', { x: 0, y: y - step/2, width: 920, height: step, fill: 'transparent' }));
+    g.appendChild(el('text', { x: L - 10, y: y + 4, fill: 'var(--c-fg)', 'font-size': 11.5, 'text-anchor': 'end' }, d.feature));
+    g.appendChild(el('line', { x1: sx(Math.max(d.CI_lo, 0.45)), x2: sx(Math.min(d.CI_hi, 3.1)), y1: y, y2: y, stroke: col, 'stroke-width': 2.2 }));
+    g.appendChild(el('circle', { cx: sx(d.OR), cy: y, r: 4.8, fill: col }));
+    g.appendChild(el('text', {
+      x: Math.min(sx(d.CI_hi) + 8, R + 4),
+      y: y + 4,
+      fill: col,
+      'font-size': 11,
+      'font-weight': 600,
+      class: 'or-label',
+    }, `${d.OR.toFixed(2)} ${d.sig || ''}`));
+    g.addEventListener('mousemove', e => showTip(e, `<b>${d.feature}</b><br/>OR = ${d.OR.toFixed(3)} [${d.CI_lo.toFixed(3)}, ${d.CI_hi.toFixed(3)}]<br/>p = ${d.p_value.toExponential(2)}`));
+    g.addEventListener('mouseleave', hideTip);
+    svg.appendChild(g);
+  });
+}
+renderForest(DATA.logit_180d_post_review);
+document.getElementById('btn-m-rev').onclick = () => {
+  document.getElementById('btn-m-rev').classList.add('active');
+  document.getElementById('btn-m-del').classList.remove('active');
+  renderForest(DATA.logit_180d_post_review);
+};
+document.getElementById('btn-m-del').onclick = () => {
+  document.getElementById('btn-m-del').classList.add('active');
+  document.getElementById('btn-m-rev').classList.remove('active');
+  renderForest(DATA.logit_180d_delivery);
+};
+
+// Helper horizontal CI bar
+function drawHBarCI(svgId, rows, labelFn, basePct, colorFn, maxW = 480, maxH = 230) {
+  const svg = document.getElementById(svgId);
+  svg.innerHTML = '';
+  const sorted = [...rows].sort((a,b) => b.rate_pct - a.rate_pct);
+  const L = 175, R = maxW - 58, T = 16, B = maxH - 28;
+  const maxVal = Math.max(...sorted.map(r => r.ci_hi_pct ?? r.rate_pct), basePct) * 1.12;
+  const sx = v => L + (v / maxVal) * (R - L);
+  const step = (B - T) / sorted.length;
+  svg.appendChild(el('line', { x1: sx(basePct), x2: sx(basePct), y1: T, y2: B, stroke: 'var(--c-muted)', 'stroke-dasharray': '3,3' }));
+  svg.appendChild(el('text', { x: sx(basePct), y: B + 16, fill: 'var(--c-muted)', 'font-size': 10, 'text-anchor': 'middle' }, `Nền ${basePct.toFixed(2)}%`));
+  sorted.forEach((d, i) => {
+    const y = T + (i + 0.5) * step;
+    const h = Math.max(12, step * 0.56);
+    const lbl = labelFn(d);
+    const col = colorFn(lbl, d.rate_pct);
+    const g = el('g', { style: 'cursor:pointer' });
+    g.appendChild(el('text', { x: L - 8, y: y + 4, fill: 'var(--c-fg)', 'font-size': 10.5, 'text-anchor': 'end' }, lbl));
+    g.appendChild(el('rect', { x: L, y: y - h/2, width: Math.max(1, sx(d.rate_pct) - L), height: h, rx: 3, fill: col }));
+    if (d.ci_lo_pct !== undefined && d.ci_hi_pct !== undefined) {
+      g.appendChild(el('line', { x1: sx(d.ci_lo_pct), x2: sx(d.ci_hi_pct), y1: y, y2: y, stroke: 'var(--c-fg)', 'stroke-width': 1.4, 'stroke-opacity': 0.85 }));
+    }
+    g.appendChild(el('text', { x: sx(d.ci_hi_pct ?? d.rate_pct) + 5, y: y + 4, fill: 'var(--c-muted)', 'font-size': 10 }, `${d.rate_pct.toFixed(2)}%`));
+    g.addEventListener('mousemove', e => showTip(e, `<b>${lbl}</b><br/>CR: ${d.rate_pct.toFixed(2)}%<br/>n=${d.n.toLocaleString('en-US')} (pos=${d.pos})<br/>CI: [${(d.ci_lo_pct ?? 0).toFixed(2)}%, ${(d.ci_hi_pct ?? 0).toFixed(2)}%]`));
+    g.addEventListener('mouseleave', hideTip);
+    svg.appendChild(g);
+  });
+}
+
+// 2. Sectors
+const secs = DATA.sector_matrix.map(s => ({ ...s, rate_pct: s.rate_180d_pct, ci_lo_pct: s.ci180_lo, ci_hi_pct: s.ci180_hi, n: s.n_180d, pos: s.pos_180d }));
+drawHBarCI('svg-sec-cr', secs, d => d.customer_sector, m.c180_deliv_rate_pct, (lbl, r) => r >= 2.0 ? 'var(--c-success)' : (r <= 1.35 ? 'var(--c-destructive)' : 'var(--c-1)'), 500, 330);
+
+const svgAff = document.getElementById('svg-sec-aff');
+const affSorted = [...DATA.sector_matrix].sort((a,b) => b.same_seller_pct - a.same_seller_pct);
+const AL = 175, AR = 445, AT = 16, AB = 302, aStep = (AB - AT) / affSorted.length;
+const aMax = 36;
+const asx = v => AL + (v / aMax) * (AR - AL);
+affSorted.forEach((d, i) => {
+  const y = AT + (i + 0.5) * aStep;
+  svgAff.appendChild(el('text', { x: AL - 8, y: y + 4, fill: 'var(--c-fg)', 'font-size': 10.5, 'text-anchor': 'end' }, d.customer_sector));
+  svgAff.appendChild(el('rect', { x: AL, y: y - 9, width: Math.max(1, asx(d.same_seller_pct) - AL), height: 8, rx: 2, fill: 'var(--c-1)' }));
+  svgAff.appendChild(el('rect', { x: AL, y: y + 1, width: Math.max(1, asx(d.same_sku_pct) - AL), height: 8, rx: 2, fill: 'var(--c-4)' }));
+  svgAff.appendChild(el('text', { x: asx(d.same_seller_pct) + 4, y: y - 2, fill: 'var(--c-1)', 'font-size': 9.5 }, `${d.same_seller_pct.toFixed(1)}%`));
+  svgAff.appendChild(el('text', { x: asx(d.same_sku_pct) + 4, y: y + 9, fill: 'var(--c-4)', 'font-size': 9.5 }, `${d.same_sku_pct.toFixed(1)}%`));
+});
+svgAff.appendChild(el('text', { x: AL, y: 320, fill: 'var(--c-1)', 'font-size': 10 }, '■ Cùng Shop'));
+svgAff.appendChild(el('text', { x: AL + 85, y: 320, fill: 'var(--c-4)', 'font-size': 10 }, '■ Đúng SKU cũ'));
+
+document.getElementById('tbl-sectors').innerHTML =
+  '<tr><th>Sector</th><th>N (180d)</th><th>CR 180d</th><th>CR 90d</th><th>Trung vị ngày</th><th>Cùng Sector</th><th>Cùng Shop</th><th>Đúng SKU</th></tr>' +
+  DATA.sector_matrix.map(s => `<tr><td>${s.customer_sector}</td><td>${s.n_180d.toLocaleString('en-US')}</td><td class="${s.rate_180d_pct >= 2 ? 'pos' : (s.rate_180d_pct < 1.35 ? 'neg' : '')}">${s.rate_180d_pct.toFixed(2)}%</td><td>${s.rate_90d_pct.toFixed(2)}%</td><td>${s.med_days_to_2nd.toFixed(1)}d</td><td>${s.same_sector_pct.toFixed(1)}%</td><td>${s.same_seller_pct.toFixed(1)}%</td><td>${s.same_sku_pct.toFixed(1)}%</td></tr>`).join('');
+
+// 3. OOT Tier bars & Gain curve
+function drawTierBars(svgId, rows, color) {
+  const svg = document.getElementById(svgId);
+  svg.innerHTML = '';
+  const L = 42, R = 462, T = 26, B = 225;
+  const maxL = Math.max(...rows.map(r => r.lift), 2.4) * 1.12;
+  const sy = v => B - (v / maxL) * (B - T);
+  const bw = (R - L) / rows.length;
+  svg.appendChild(el('line', { x1: L, x2: R, y1: sy(1.0), y2: sy(1.0), stroke: 'var(--c-muted)', 'stroke-dasharray': '4,4' }));
+  rows.forEach((d, i) => {
+    const x = L + i * bw + bw * 0.16;
+    const w = bw * 0.68;
+    const short = d.tier.replace('Tier_1_Hot_Priority', 'T1 Hot').replace('Tier_2_Warm_Nurture', 'T2 Warm').replace('Tier_3_Standard_LowTouch', 'T3 Std').replace('Tier_4_Suppress_Low_Yield', 'T4 Supp').replace('Tier_4A_Suppress_Low_Yield', 'T4A Supp').replace('Tier_4B_CSKH_Recovery', 'T4B CSKH');
+    const col = d.tier.includes('4B') ? 'var(--c-destructive)' : (d.tier.includes('4') ? 'var(--c-muted)' : color);
+    const g = el('g', { style: 'cursor:pointer' });
+    g.appendChild(el('rect', { x, y: sy(d.lift), width: w, height: B - sy(d.lift), rx: 4, fill: col }));
+    g.appendChild(el('text', { x: x + w/2, y: sy(d.lift) - 6, fill: 'var(--c-fg)', 'font-size': 11, 'font-weight': 700, 'text-anchor': 'middle' }, `${d.lift.toFixed(2)}×`));
+    g.appendChild(el('text', { x: x + w/2, y: B + 16, fill: 'var(--c-fg)', 'font-size': 10.5, 'text-anchor': 'middle' }, short));
+    g.appendChild(el('text', { x: x + w/2, y: B + 31, fill: 'var(--c-muted)', 'font-size': 9.5, 'text-anchor': 'middle' }, `${d.share_pct.toFixed(1)}% KH`));
+    g.addEventListener('mousemove', e => showTip(e, `<b>${d.tier}</b><br/>CR 90d OOT: ${d.rate_pct.toFixed(2)}%<br/>Capture: ${d.capture_pct.toFixed(1)}%<br/>n=${d.n.toLocaleString('en-US')}`));
+    g.addEventListener('mouseleave', hideTip);
+    svg.appendChild(g);
+  });
+}
+drawTierBars('svg-tier1', DATA.scorecards.stage1_90d_oot2018, 'var(--c-1)');
+drawTierBars('svg-tier2', DATA.scorecards.stage2_90d_oot2018, 'var(--c-2)');
+
+const svgGain = document.getElementById('svg-gain');
+const GL = 44, GR = 458, GT = 20, GB = 232;
+const gx = v => GL + (v / 100) * (GR - GL);
+const gy = v => GB - (v / 100) * (GB - GT);
+svgGain.appendChild(el('line', { x1: gx(0), x2: gx(100), y1: gy(0), y2: gy(100), stroke: 'var(--c-muted)', 'stroke-dasharray': '4,4' }));
+const drawGainLine = (decs, col) => {
+  const pts = [[0, 0], ...decs.map(d => [d.cum_pop_pct, d.cum_capture_pct])];
+  const dStr = pts.map(([x,y], i) => `${i ? 'L' : 'M'}${gx(x).toFixed(1)},${gy(y).toFixed(1)}`).join(' ');
+  svgGain.appendChild(el('path', { d: dStr, fill: 'none', stroke: col, 'stroke-width': 2.5 }));
+};
+drawGainLine(DATA.oot_deciles_90d_delivery, 'var(--c-1)');
+drawGainLine(DATA.oot_deciles_90d_post_review, 'var(--c-2)');
+[0, 25, 50, 75, 100].forEach(t => {
+  svgGain.appendChild(el('text', { x: gx(t), y: GB + 16, fill: 'var(--c-muted)', 'font-size': 10, 'text-anchor': 'middle' }, t + '%'));
+  svgGain.appendChild(el('text', { x: GL - 6, y: gy(t) + 4, fill: 'var(--c-muted)', 'font-size': 10, 'text-anchor': 'end' }, t + '%'));
+});
+svgGain.appendChild(el('text', { x: GL + 10, y: GT + 16, fill: 'var(--c-1)', 'font-size': 10.5 }, '— t0_delivery (AUC 0.566)'));
+svgGain.appendChild(el('text', { x: GL + 10, y: GT + 32, fill: 'var(--c-2)', 'font-size': 10.5 }, '— t0_post_review (AUC 0.567)'));
+svgGain.appendChild(el('text', { x: (GL+GR)/2, y: GB + 34, fill: 'var(--c-muted)', 'font-size': 10.5, 'text-anchor': 'middle' }, '% Khách tiếp cận'));
+
+document.getElementById('tbl-ab').innerHTML =
+  '<tr><th>Nhóm</th><th>Nền</th><th>+Lift</th><th>Mỗi nhánh</th><th>Tổng</th></tr>' +
+  DATA.ab_test_power.map(r => `<tr><td>${r.segment.replace('_90d','')}</td><td>${r.baseline_pct.toFixed(2)}%</td><td>+${r.relative_lift_pct.toFixed(0)}%</td><td>${r.sample_per_arm.toLocaleString('en-US')}</td><td><b>${r.total_sample.toLocaleString('en-US')}</b></td></tr>`).join('');
+
+// 4. Myths
+const kb = DATA.key_breakdowns_180d;
+drawHBarCI('svg-gmv', kb.pg1_gmv_quartile, d => d.pg1_gmv_quartile, m.c180_deliv_rate_pct, () => 'var(--c-muted)');
+drawHBarCI('svg-basket', kb.pg1_basket_archetype, d => d.pg1_basket_archetype, m.c180_deliv_rate_pct, (l, r) => r > 2.3 ? 'var(--c-success)' : 'var(--c-1)');
+drawHBarCI('svg-buyer', kb.buyer_type_proxy, d => d.buyer_type_proxy, m.c180_deliv_rate_pct, l => l.includes('B2B_Capex') ? 'var(--c-destructive)' : (l.includes('Bulk') ? 'var(--c-success)' : 'var(--c-1)'));
+drawHBarCI('svg-resp', kb.review_response_speed_tier, d => d.review_response_speed_tier, m.c180_rev_rate_pct, l => l.includes('12-72h') ? 'var(--c-2)' : (l.includes('Dormant') || l.includes('Slow') ? 'var(--c-4)' : 'var(--c-muted)'));
+</script>
+</body>
+</html>
