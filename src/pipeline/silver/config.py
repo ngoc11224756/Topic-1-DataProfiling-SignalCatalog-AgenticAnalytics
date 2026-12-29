@@ -6,6 +6,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.common.config import Settings
+from src.common.location import DIACRITIC_FROM as DIACRITIC_FROM
+from src.common.location import DIACRITIC_TO as DIACRITIC_TO
+from src.common.location import HIDDEN_MISSING_TOKENS as HIDDEN_MISSING_TOKENS
+from src.common.location import VALID_BRAZIL_STATES as VALID_BRAZIL_STATES
 
 SILVER_TABLES: tuple[str, ...] = (
     "dim_geolocation",
@@ -39,36 +43,6 @@ PAYMENT_MISMATCH_TOLERANCE_BRL = 1.0
 SANITY_MIN_YEAR = 2010
 SANITY_MAX_YEAR = 2050
 
-VALID_BRAZIL_STATES: tuple[str, ...] = (
-    "AC",
-    "AL",
-    "AP",
-    "AM",
-    "BA",
-    "CE",
-    "DF",
-    "ES",
-    "GO",
-    "MA",
-    "MT",
-    "MS",
-    "MG",
-    "PA",
-    "PB",
-    "PR",
-    "PE",
-    "PI",
-    "RJ",
-    "RN",
-    "RS",
-    "RO",
-    "RR",
-    "SC",
-    "SP",
-    "SE",
-    "TO",
-)
-
 VALID_ORDER_STATUSES: tuple[str, ...] = (
     "created",
     "approved",
@@ -96,21 +70,6 @@ CATEGORY_EN_TYPO_FIXES: dict[str, str] = {
     "costruction_tools_tools": "construction_tools_tools",
     "arts_and_craftmanship": "arts_and_craftsmanship",
 }
-
-# Exact 56-to-56 character mapping for Portuguese diacritics + ordinal indicators (º/ª).
-DIACRITIC_FROM = "áàâãäåéèêëíìîïóòôõöúùûüçñýÿÁÀÂÃÄÅÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑÝŸºª"
-DIACRITIC_TO = "aaaaaaeeeeiiiiooooouuuucnyyAAAAAAEEEEIIIIOOOOOUUUUCNYYoa"
-
-HIDDEN_MISSING_TOKENS: tuple[str, ...] = (
-    "null",
-    "none",
-    "na",
-    "n/a",
-    "nan",
-    "-",
-    "--",
-    "...",
-)
 
 VALID_CORRUPT_MODES = frozenset({"quarantine", "fail"})
 
