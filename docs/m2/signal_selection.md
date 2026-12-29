@@ -4,8 +4,8 @@ Olist là sàn bán hàng online ở Brazil. Nhóm phân tích gần 100 nghìn 
 
 Quá trình chọn gồm ba bước:
 
-1. Từ insight trong dữ liệu, đề xuất 119 signal ban đầu.
-2. Sàng lọc theo hai tiêu chí: kiến thức nghiệp vụ và thống kê.
+1. Từ insight trong dữ liệu, đề xuất danh sách signal ban đầu.
+2. Sàng lọc theo hai tiêu chí: kiến thức nghiệp vụ và thống kê tương quan.
 3. Chốt 15 signal.
 
 ## 1. Từ insight đến signal ban đầu
@@ -50,7 +50,7 @@ Một signal không được chọn ở bước này nếu:
 
 ## 3. Tiêu chí 2: Thống kê với target
 
-**Target** là điều signal cần giúp đoán, ví dụ đơn có giao trễ không. Với mỗi signal, nhóm chọn một target rồi đo mức liên quan bằng **AUC**: 0,5 là đoán mò, 1 là đoán đúng hết.
+**Target** là điều signal cần giúp đoán, ví dụ đơn có giao trễ không. Với mỗi signal, nhóm chọn một target rồi đo mức liên quan bằng **AUC**: 0,5 là dự đoán ngẫu nhiên, 1 là dự đoán chính xác.
 
 AUC được đo riêng cho 2017 và 2018. Signal được giữ khi có liên quan tới target ở cả hai năm. Mỗi signal có target khác nhau, nên không so AUC giữa các signal.
 
