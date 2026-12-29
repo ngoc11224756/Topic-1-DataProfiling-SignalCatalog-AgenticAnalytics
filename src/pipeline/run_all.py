@@ -1,4 +1,4 @@
-"""Pipeline runner: yoyo migrations (Postgres Gold/DQ) + PySpark Bronze/Silver -> MinIO Parquet.
+"""Pipeline runner: yoyo migrations (Postgres Gold/DQ) + PySpark Bronze/Silver/Gold -> MinIO/Postgres.
 
 Usage:
     # Load all 9 Olist CSVs as raw strings into MinIO bronze/<dataset_version>/
@@ -7,8 +7,12 @@ Usage:
     # Transform Bronze Parquet into canonical Silver Parquet on MinIO
     python -m src.pipeline.run_all --stage silver --dataset-version kaggle_v1
 
-    # Run Bronze followed by Silver end-to-end
+    # Compute Gold signals from Silver -> MinIO Parquet + PostgreSQL gold.*
+    python -m src.pipeline.run_all --stage gold --dataset-version kaggle_v1 --as-of-date 2018-08-31
+
+    # Run Bronze followed by Silver (or full end-to-end)
     python -m src.pipeline.run_all --stage bronze-silver --dataset-version kaggle_v1
+    python -m src.pipeline.run_all --stage all --dataset-version kaggle_v1
 
     # Quick smoke test using sample_data/
     python -m src.pipeline.run_all --sample --dataset-version sample_v1
@@ -42,12 +46,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     cfg = get_settings()
     parser = argparse.ArgumentParser(
         description=(
-            "Run the Olist PySpark Bronze/Silver -> MinIO pipeline (and Postgres yoyo migrations)."
+            "Run the Olist PySpark Bronze/Silver/Gold -> MinIO/Postgres pipeline "
+            "(and Postgres yoyo migrations)."
         )
     )
     parser.add_argument(
         "--stage",
-        choices=["bronze", "silver", "bronze-silver"],
+        choices=["bronze", "silver", "bronze-silver", "gold", "silver-gold", "all"],
         default="bronze",
         help="Pipeline stage to execute (default: bronze).",
     )
@@ -138,7 +143,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--skip-dq-log",
         action="store_true",
-        help="Skip logging Silver DQ audit metrics to PostgreSQL dq.* tables.",
+        help="Skip logging Silver/Gold DQ audit metrics to PostgreSQL dq.* tables.",
+    )
+    parser.add_argument(
+        "--as-of-date",
+        default=None,
+        help="As-of date cutoff for Gold signals (default: AS_OF_DATE).",
+    )
+    parser.add_argument(
+        "--skip-pg-load",
+        action="store_true",
+        help="Skip loading Gold signal tables into PostgreSQL (Parquet to MinIO only).",
     )
     return parser.parse_args(argv)
 
@@ -162,8 +177,13 @@ def main(argv: list[str] | None = None) -> None:
         args.dataset_version,
     )
 
-    needs_pg = args.stage in {"bronze", "bronze-silver"} or (
-        args.stage == "silver" and not args.skip_dq_log
+    runs_bronze = args.stage in {"bronze", "bronze-silver", "all"}
+    runs_silver = args.stage in {"silver", "bronze-silver", "silver-gold", "all"}
+    runs_gold = args.stage in {"gold", "silver-gold", "all"}
+    needs_pg = (
+        runs_bronze
+        or (runs_silver and not args.skip_dq_log)
+        or (runs_gold and (not args.skip_pg_load or not args.skip_dq_log))
     )
     if needs_pg and not args.skip_migrate:
         applied = apply_migrations(settings=cfg)
@@ -191,7 +211,7 @@ def main(argv: list[str] | None = None) -> None:
             )
             return
 
-        if args.stage in {"bronze", "bronze-silver"}:
+        if runs_bronze:
             input_dir = cfg.sample_data_dir if args.sample else (args.input_dir or cfg.raw_data_dir)
             counts = run_bronze_batch(
                 spark,
@@ -218,7 +238,10 @@ def main(argv: list[str] | None = None) -> None:
                 ),
             )
 
-        if args.stage in {"silver", "bronze-silver"}:
+        silver_run_id = f"{run_id}_silver" if (runs_silver and runs_gold) else run_id
+        gold_run_id = f"{run_id}_gold" if (runs_silver and runs_gold) else run_id
+
+        if runs_silver:
             from src.pipeline.silver import run_silver
 
             report = run_silver(
@@ -228,16 +251,39 @@ def main(argv: list[str] | None = None) -> None:
                 on_corrupt=args.on_corrupt,
                 max_records_per_file=args.max_records_per_file,
                 log_dq=not args.skip_dq_log,
-                run_id=run_id,
+                run_id=silver_run_id,
             )
             logger.info(
                 "[Pipeline] Silver transform complete run_id=%s version=%s tables=%d "
                 "total_rows=%d uri=%s/",
-                run_id,
+                silver_run_id,
                 args.dataset_version,
                 len(report.tables),
                 sum(report.row_counts.values()),
                 report.silver_base_uri,
+            )
+
+        if runs_gold:
+            from src.pipeline.gold_signals import run_gold_signals
+
+            gold_counts = run_gold_signals(
+                spark,
+                dataset_version=args.dataset_version,
+                as_of_date=args.as_of_date,
+                settings=cfg,
+                load_pg=not args.skip_pg_load,
+                log_dq=not args.skip_dq_log,
+                run_id=gold_run_id,
+            )
+            logger.info(
+                "[Pipeline] Gold signals complete run_id=%s version=%s as_of=%s "
+                "tables=%d total_rows=%d load_pg=%s",
+                gold_run_id,
+                args.dataset_version,
+                args.as_of_date or cfg.as_of_date,
+                len(gold_counts),
+                sum(gold_counts.values()),
+                not args.skip_pg_load,
             )
 
         elapsed_s = time.monotonic() - started_at
