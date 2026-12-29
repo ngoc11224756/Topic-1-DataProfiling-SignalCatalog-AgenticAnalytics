@@ -1,10 +1,14 @@
-# M2 Signal Catalog 20 Signal Và Phân Công
+# M2 Signal Catalog 15 Signal Và Phân Công
 
 > Nguồn: Google Doc "M2 Signal Catalog 20 signal và phân công" (bản 23/12, sau họp). Bản Google Doc là bản làm việc; file này là bản chốt để tra cứu trong repo.
+>
+> **Cập nhật 29/12/2026:** đổi từ 20 signal cấp khách sang 15 signal thuộc 4 profiling. Mục 2–12 đã viết theo bộ mới. Định nghĩa đầy đủ: [signal_catalog.md](signal_catalog.md).
 
-M2 hoàn thành trong khoảng thời gian từ 23–25/12 với 20 signal cấp khách hàng. Buổi họp ngày 23/12 cần chốt 14 điểm dưới đây trước khi Long dựng Silver và DS viết SQL. Cách xử lý từ M1 mới là đề xuất: nhóm đã xác nhận nhận định và mức độ của 25 vấn đề, chưa xác nhận cách xử lý chính thức.
+M2 bắt đầu từ 23/12, chốt lại ngày 29/12 với 15 signal thuộc 4 profiling: khách hàng, đơn hàng, sản phẩm, người bán. Buổi họp ngày 23/12 cần chốt 14 điểm dưới đây trước khi Long dựng Silver và DS viết SQL. Cách xử lý từ M1 mới là đề xuất: nhóm đã xác nhận nhận định và mức độ của 25 vấn đề, chưa xác nhận cách xử lý chính thức.
 
 ## 1. Cần chốt trong buổi họp
+
+> Bảng này là biên bản họp 23/12. Trừ điểm 13, số `#` ở các điểm còn lại là số của **bộ 20 signal cũ**; xem bảng đối chiếu cũ – mới ở mục 11.
 
 | # | Điểm cần chốt | Đề xuất | Ảnh hưởng tới | Kết quả họp |
 |---|---|---|---|---|
@@ -20,70 +24,74 @@ M2 hoàn thành trong khoảng thời gian từ 23–25/12 với 20 signal cấp
 | 10 | avg_review_score | Mỗi đơn lấy đánh giá mới nhất; chọn tính trên đơn delivered hay mọi đơn | Diệp (#12, #13) | **Chốt:**<br>- #12 avg_review_score: chỉ tính đơn giao hợp lệ.<br>- #13 last_review_score: tính mọi đơn, để không sót khách chấm 1–2 sao vì đơn huỷ hoặc chưa giao.<br>- Mỗi đơn lấy đánh giá có review_answer_timestamp muộn nhất; chỉ dùng đánh giá trả lời đến hết 31/08/2018; bỏ 64 dòng has_review_before_purchase.<br>- Khách chưa có đánh giá hợp lệ: null.<br>Làm: Diệp. |
 | 11 | Ngày mốc | as_of_date = 2018-08-31 | Cả nhóm | **Chốt:** as_of_date = 2018-08-31.<br>Trả lời câu hỏi của Long: có ảnh hưởng nếu dựa vào order_status. 59 đơn mua trước mốc nhưng giao sau mốc; tại ngày mốc các đơn này chưa giao.<br>- Quy tắc: đơn chỉ tính là đã giao khi order_delivered_customer_date ≤ as_of_date, không dựa vào order_status; đánh giá chỉ tính khi review_answer_timestamp ≤ as_of_date.<br>- Silver vẫn giữ dữ liệu sau mốc, chỉ không dùng khi tính signal.<br>Làm: cả nhóm, ghi vào mục kiểm tra leak của mỗi Feature Card. |
 | 12 | Mẫu Feature Card | Tên, định nghĩa, granularity, nguồn, SQL, giá trị khi chưa có đơn, dùng cho khách mới, kiểm tra leak, vấn đề M1 liên quan | Cả nhóm | **Chốt mẫu 9 mục:** tên, định nghĩa, granularity, nguồn (bảng.cột), SQL, giá trị khi chưa có đơn, dùng được cho khách mới không, kiểm tra leak, vấn đề M1 liên quan.<br>Làm: Quốc soạn mẫu; mỗi DS điền cho signal của mình. |
-| 13 | Danh sách 20 signal, phân công, timeline | Như các mục dưới | Cả nhóm | **Chốt:** 20 signal và phân công như mục 3–8. Đợt 1 là 12 signal lõi (24/12); Đợt 2 không kịp ngày 25/12 thì chuyển thành ứng viên M4. |
+| 13 | Danh sách 15 signal, phân công, timeline | Như các mục dưới | Cả nhóm | **Chốt lại 29/12:** 15 signal theo 4 profiling như mục 3–6, thay bộ 20 signal chốt ngày 23/12. Phân công và timeline mới ở mục 8, 10. |
 | 14 | Thêm signal sau M2 | Được thêm ở M4 nếu dùng lại được và đi đủ Feature Card, DQ check, data dictionary; khoá catalog giữa tuần 5 | Cả nhóm | **Chốt:** được thêm signal ở M4 nếu dùng lại được và có đủ Feature Card, DQ check, data dictionary, câu hỏi mẫu. Khoá catalog giữa tuần 5. |
 
 **Lưu ý thêm:** Đã chốt từ trước: GMV chỉ tính price, không bao gồm phí ship; đặc thù tự nhiên tối đa P1.
 
 ## 2. Người dùng và quy ước chung
 
-Catalog phục vụ Marketing và Sales tự hỏi bằng ngôn ngữ tự nhiên (CIP Marketing Agents), và MarTech/V-Growth dùng signal để ra quyết định. 20 signal được chia theo 4 quyết định cốt lõi: giữ chân ai, đầu tư vào ai, vì sao khách không quay lại, và gửi nội dung gì.
+Catalog phục vụ Marketing và Sales tự hỏi bằng ngôn ngữ tự nhiên (CIP Marketing Agents), và MarTech/V-Growth dùng signal để ra quyết định. 15 signal được gom thành 4 profiling, mỗi profiling trả lời một nhóm câu hỏi: liên hệ khách nào và mời gì, đơn nào dễ trễ hoặc giao thiếu, món nào nên đẩy hoặc nên dừng, người bán nào cần hỗ trợ hoặc cần nhắc.
 
-- **Grain:** Mọi signal ở cấp khách customer_unique_id, không dùng customer_id. Bang, thành phố, danh mục là chiều để cắt lát, không tính là signal.
+- **Grain:** Mỗi profiling có một cấp và một bảng riêng, tên cột trùng tên signal:
+
+  | Profiling | Mỗi dòng là | Khoá | Bảng Gold |
+  |---|---|---|---|
+  | Khách hàng | một khách | `customer_unique_id` (không dùng `customer_id`) | `gold.customer_signals` |
+  | Đơn hàng | một đơn | `order_id` | `gold.order_signals` |
+  | Sản phẩm | một sản phẩm | `product_id` | `gold.product_signals` |
+  | Người bán | một người bán | `seller_id` | `gold.seller_signals` |
+
+  Hai signal `category_growth` và `category_season` tính ở cấp ngành hàng rồi gắn vào từng sản phẩm. Bang, thành phố, danh mục là chiều để cắt lát, không tính là signal.
 - **Ngày mốc:** as_of_date = 2018-08-31, cuối cửa sổ dùng được 01/2017 – 08/2018. Chỉ dùng dữ liệu trước ngày mốc để tránh bị leak.
 - **Doanh thu (GMV):** Tổng order_items.price, không gồm phí ship (nhóm đã chốt ở M1).
-- **Đơn thật:** Gộp đơn tách giỏ (các đơn liên tiếp của cùng khách cách nhau ≤ 24 giờ tính là 1 đơn, chốt ở điểm 8).
-- **Feature Card:** Mỗi signal gồm: tên, định nghĩa, granularity, nguồn, công thức SQL, giá trị khi khách chưa có đơn, dùng được cho khách mới không, kiểm tra leak, và các vấn đề M1 liên quan.
+- **Đơn thật:** Gộp đơn tách giỏ (các đơn liên tiếp của cùng khách cách nhau ≤ 24 giờ tính là 1 đơn, chốt ở điểm 8). Bộ 15 signal không có signal nào đếm số lần mua nên chưa cần cột này; giữ quy ước để dùng khi thêm signal ở M4.
+- **Feature Card:** Mỗi signal gồm: tên, định nghĩa, granularity, nguồn, công thức SQL, giá trị khi chưa có đơn, dùng được cho đối tượng mới không, kiểm tra leak, và các vấn đề M1 liên quan.
 
-✅ = có trong bản nháp của Ngọc (nhánh ngoc), giữ lại và sửa theo M1. 🆕 = signal mới bổ sung.
+`*` = liên quan tới target còn yếu (AUC dưới 0,65 ở ít nhất một năm) hoặc chưa đủ dữ liệu, chỉ dùng để nhắc hoặc cảnh báo. Dẫn chứng số liệu của từng signal nằm trong [signal_catalog.md](signal_catalog.md).
 
-## 3. A. Giữ chân và vòng đời khách (Ngọc)
+## 3. Profiling khách hàng
 
-Dùng cho CRM và chăm sóc khách hàng: xác định ai đang rời bỏ, ai quay lại, và khi nào nên gửi thông báo nhắc mua.
+Ghép lại biết được: liên hệ khách lúc nào, mời món gì, ghi giá ra sao.
 
-| # | Signal | Câu hỏi thực tế | Định nghĩa | Khách chưa có đơn / lưu ý |
+| # | Signal | Câu hỏi thực tế | Định nghĩa | Khi thiếu dữ liệu / lưu ý |
 |---|---|---|---|---|
-| 1 | recency_days ✅ | Bao nhiêu khách đã hơn 6 tháng không quay lại? | Số ngày từ đơn giao gần nhất đến ngày mốc | null |
-| 2 | frequency_orders ✅ | Khách mua trung bình mấy đơn? | Số đơn thật đã giao (gộp đơn tách giỏ) | 0. Khoảng 97% khách chỉ mua 1 lần |
-| 3 | is_repeat_customer 🆕 | Tỷ lệ khách quay lại? Bang nào giữ khách tốt nhất? | Có ≥ 2 đơn thật hay không | false. Câu hỏi hay gặp nhất, cần định nghĩa chung |
-| 4 | customer_tenure_days ✅ | Khách mới trong 30 ngày qua chi bao nhiêu? | Số ngày từ đơn đầu tiên đến ngày mốc | Dùng được cho 100% khách |
-| 5 | avg_days_between_orders 🆕 | Khách quay lại sau bao lâu? Gửi nhắc mua lại vào ngày thứ mấy? | Khoảng cách trung bình giữa các đơn thật | null với khách 1 đơn (~97%); cảnh báo cỡ mẫu nhỏ |
-| 6 | lifecycle_stage 🆕 | Có bao nhiêu khách đang có nguy cơ rời bỏ? | Mới / đang hoạt động / có nguy cơ / đã rời, theo ngưỡng recency | Ngưỡng phải ghi rõ trong Feature Card |
-| 7 | rfm_segment ✅ | Phân khúc nào chi tiêu trung bình cao nhất? (câu mẫu của đề) | 7 phân khúc theo R, F, M | No_Completed_Order |
+| 1 | monetary_total | Top 10% khách đóng góp bao nhiêu doanh thu? | Tổng `price` các đơn đã giao | 0 nếu chưa có đơn giao. Không gồm phí ship, không phải lợi nhuận |
+| 2 | customer_sector | Nên gợi ý khách này món thuộc ngành nào? | Ngành khách mua nhiều đơn nhất; ngành của đơn là ngành của món đắt nhất | `unknown` nếu sản phẩm thiếu danh mục |
+| 3 | installment_preference | Nên ghi giá theo tháng hay giá trả một lần? | Cách trả khách dùng nhiều nhất: góp dài (từ 6 kỳ), góp ngắn (2–5 kỳ), trả một lần, boleto, khác | Khách một đơn thì theo đúng đơn đó |
+| 4 | customer_status | Hôm nay nên chăm sóc ai, mời lại ai? | Theo đơn gần nhất: cần chăm sóc, chờ, mời lại, đã lâu | `cho` nếu chưa nhận hàng. Mốc 14 và 60 ngày do nhóm chọn |
 
-## 4. B. Giá trị khách (Quốc; #11 Diệp)
+## 4. Profiling đơn hàng
 
-Dùng để phân bổ ngân sách chăm sóc, thiết lập ngưỡng freeship, và thiết kế các kịch bản bán thêm (upsell).
+Ghép lại biết được: đơn nào dễ trễ hoặc giao thiếu để báo khách trước.
 
-| # | Signal | Câu hỏi thực tế | Định nghĩa | Lưu ý |
+| # | Signal | Câu hỏi thực tế | Định nghĩa | Khi thiếu dữ liệu / lưu ý |
 |---|---|---|---|---|
-| 8 | monetary_total ✅ | Top 10% khách đóng góp bao nhiêu doanh thu? | Tổng price các đơn đã giao | Không gồm phí ship. Không phải lợi nhuận |
-| 9 | avg_order_value ✅ | Nên đặt ngưỡng freeship bao nhiêu? | monetary_total / frequency_orders | null nếu chưa có đơn |
-| 10 | avg_items_per_order 🆕 | Khách hay mua 1 món hay mua combo? Có nên bán bundle? | Số món trung bình mỗi đơn | Mua 2 cái cùng sản phẩm là 2 dòng |
-| 11 | freight_to_price_ratio 🆕 | Khách nào nhạy cảm với phí ship? Freeship nên nhắm vào ai? | Tổng phí ship / tổng tiền hàng | Góp ý của Long (#7). Ngoại lai lớn với hàng rẻ |
+| 5 | basket_type * | Đơn nào cần hỏi khách đã nhận đủ chưa? | Một món, nhiều món, hoặc nhiều người bán | Có ngay khi khách đặt hàng |
+| 6 | region_late_risk * | Khu vực nào nên hẹn ngày giao dài hơn? | Bang của khách thuộc nửa hay trễ nhất trong 12 tháng trước tháng đặt hàng: cao / thấp | null nếu bang có dưới 30 đơn đã giao |
+| 7 | days_to_promise_at_handover * | Đơn nào sắp trễ, cần báo khách? | Số ngày từ lúc người bán giao hàng cho đơn vị vận chuyển tới ngày hẹn | null nếu chưa bàn giao hoặc đơn có `has_timestamp_anomaly` |
 
-## 5. C. Trải nghiệm khách (Diệp)
+## 5. Profiling sản phẩm
 
-Dùng để trả lời nguyên nhân khách không quay lại, và chủ động xác định những khách cần được chăm sóc lại ngay lập tức.
+Ghép lại biết được: món nào nên đẩy, món nào nên dừng để kiểm tra.
 
-| # | Signal | Câu hỏi thực tế | Định nghĩa | Lưu ý |
+| # | Signal | Câu hỏi thực tế | Định nghĩa | Khi thiếu dữ liệu / lưu ý |
 |---|---|---|---|---|
-| 12 | avg_review_score ✅ | Điểm hài lòng trung bình của nhóm Champions? | Trung bình điểm, mỗi đơn lấy đánh giá mới nhất | Chỉ đơn delivered; mỗi đơn lấy đánh giá trả lời muộn nhất đến 31/08/2018 (điểm 10) |
-| 13 | last_review_score 🆕 | Danh sách khách vừa chấm 1–2 sao để chăm sóc lại | Điểm của đánh giá gần nhất | Hành động được ngay, khác với điểm trung bình |
-| 14 | late_delivery_rate ✅ | Khách bị giao trễ có ít quay lại hơn không? | Tỷ lệ đơn trễ so với ngày hẹn (so theo ngày) | Chỉ loại 250 đơn sai thứ tự thật, không loại 1.359 đơn ghi trễ ngày duyệt |
-| 15 | avg_delivery_days 🆕 | Khách miền Bắc chờ hàng lâu hơn miền Nam bao nhiêu ngày? | Số ngày trung bình từ lúc mua đến lúc nhận | Tính từ lúc mua, không từ lúc duyệt |
-| 16 | cancel_rate ✅ | Khách nào hay huỷ đơn? | Tỷ lệ đơn canceled hoặc unavailable | Tính được cả cho khách chưa có đơn giao |
+| 8 | product_recent_orders | Món nào đang bán chạy để quảng cáo? | Số đơn trong 4 tuần gần nhất | 0 nếu không có đơn. Từ 10 đơn là bán chạy, 5–9 là bán đều |
+| 9 | product_growth * | Món tăng vọt có nên nhập thêm nhiều không? | Trong top 5% món bán nhiều: 25% tăng mạnh nhất là đang bùng, 25% thấp nhất là chậm lại | null nếu ngoài top 5% hoặc lên sàn chưa đủ 12 tuần |
+| 10 | category_growth | Ngành nào đang lên để đẩy và tìm thêm người bán? | Thị phần 8 tuần gần nhất so với 8 tuần trước: tăng, ổn định, giảm | null với ngành ít đơn hoặc thiếu danh mục |
+| 11 | category_season * | Ngành nào cần chuẩn bị hàng trước dịp lễ? | Dịp lễ mà thị phần của ngành tăng từ 1,5 lần | null nếu không có dịp nào. Mới có dữ liệu 1 mùa |
+| 12 | product_early_bad_reviews * | Món nào cần kiểm tra lại hàng? | Số lần 1–2 sao trong 10 đánh giá đầu, chỉ tính đơn 1 món giao đúng hẹn | null nếu chưa có đánh giá. Từ 3 lần là cần kiểm tra |
 
-## 6. D. Sở thích (Quốc)
+## 6. Profiling người bán
 
-Dùng để cá nhân hoá nội dung truyền thông, gợi ý bán chéo (cross-sell) giữa các ngành hàng, và lựa chọn kênh ưu đãi phù hợp.
+Ghép lại biết được: người bán nào cần hỗ trợ, người bán nào cần nhắc.
 
-| # | Signal | Câu hỏi thực tế | Định nghĩa | Lưu ý |
+| # | Signal | Câu hỏi thực tế | Định nghĩa | Khi thiếu dữ liệu / lưu ý |
 |---|---|---|---|---|
-| 17 | favorite_category ✅ | Bao nhiêu khách thích đồ gia dụng để gửi email theo ngành? | Danh mục mua nhiều nhất | Dùng tên danh mục đã sửa chính tả |
-| 18 | category_diversity 🆕 | Khách mua 1 ngành hay nhiều ngành? Ai nên được gợi ý chéo? | Số danh mục khác nhau đã mua |  |
-| 19 | preferred_payment_type 🆕 | Khuyến mãi qua thẻ hay boleto thì tới được nhiều khách hơn? | Phương thức thanh toán dùng nhiều nhất | Lấy lượt đầu bằng ROW_NUMBER() (80 đơn không có lượt số 1) |
-| 20 | avg_installments 🆕 | Khách trả góp nhiều có chi tiêu cao hơn không? | Số kỳ trả góp trung bình | Gắn với việc đơn lệch tiền chủ yếu do lãi trả góp |
+| 13 | seller_order_drop | Người bán nào đang mất đơn để Sales gọi? | Mức giảm của số đơn 30 ngày gần nhất so với trung bình tháng của 60 ngày trước | null nếu mức nền dưới 5 đơn mỗi tháng. Từ 0,5 là tụt đơn |
+| 14 | seller_first_30d_orders | Người bán mới nào cần hỗ trợ sớm? | Số đơn trong 30 ngày đầu bán trên sàn | Người bán chưa đủ 30 ngày thì là số tạm tính |
+| 15 | seller_prior_bad_rate * | Người bán nào hay bị chê? | Tỷ lệ đánh giá 1–2 sao, chỉ tính đơn có một người bán | null nếu dưới 10 đánh giá. Từ 0,2 là hay bị chê |
 
 ## 7. Câu agent phải từ chối hoặc hỏi lại
 
@@ -96,26 +104,28 @@ Hành vi từ chối là tiêu chí đánh giá chính của đề tài. Catalog
 | Sản phẩm nào chưa bán được? | Từ chối | Dữ liệu chỉ có sản phẩm đã bán (M1) |
 | Khách nam hay nữ mua nhiều hơn? | Từ chối | Không có giới tính, tuổi |
 | Xu hướng tháng 10/2018? | Từ chối, kèm giải thích | Ngoài cửa sổ dùng được, dữ liệu bị cắt |
-| Cho tôi xem khách tốt | Hỏi lại | “Tốt” là chi nhiều (#8), mua thường (#2), hài lòng (#12) hay Champions (#7)? |
-| Khách nào đang rời bỏ? | Hỏi lại hoặc nêu định nghĩa | Phải nói ngưỡng của lifecycle_stage (#6) |
+| Cho tôi xem khách tốt | Hỏi lại | “Tốt” là chi nhiều (#1), hay vừa nhận hàng không gặp vấn đề và mời lại được (#4)? |
+| Khách nào đang rời bỏ? | Hỏi lại hoặc nêu định nghĩa | Catalog không có signal rời bỏ. Nhãn `da_lau` của customer_status (#4) chỉ có nghĩa là nhận hàng đã quá 60 ngày |
 | Khách mới gần đây mua gì nhiều? | Hỏi lại | Gần đây" là 30 / 60 / 90 ngày trước `2018-08-31`? "Khách mới mua" tính theo cách nào? chưa rõ HELP |
 | Doanh thu / tổng chi tiêu theo bang? | Nêu rõ định nghĩa hoặc hỏi lại | Xác nhận tính theo GMV (`price`, không gồm ship) trên đơn `delivered`, hay gồm cả phí ship (`gross`) ? HELP |
 
 ## 8. Phân công, ưu tiên và việc cần chốt
 
+Phân công dưới đây chia theo profiling và **là đề xuất, chờ nhóm xác nhận**.
+
 | Người | Signal | Số lượng | Việc thêm |
 |---|---|---|---|
-| Ngọc | #1–7 | 7 (5 có sẵn, 2 mới) | Sửa bản nháp cũ theo M1 |
-| Diệp | #11–16 | 6 (3 có sẵn, 3 mới) | Chốt avg_review_score tính trên đơn nào |
-| Quốc | #8–10, #17–20 | 7 (3 có sẵn, 4 mới) | Mẫu Feature Card, ghép catalog, kiểm tra leak và cold-start cho cả 20 signal |
-| Long (DE) | — | — | Dựng Silver theo cleaning_rules.csv; chuyển gold_signals.py sang đọc Silver trên MinIO; tạo bảng gold.customer_signals trong Postgres |
+| Quốc | #1–4 (khách hàng) | 4 | Ghép catalog, rà leak và trường hợp đối tượng mới cho cả 15 signal |
+| Diệp | #5–7 (đơn hàng), #13–15 (người bán) | 6 | — |
+| Ngọc | #8–12 (sản phẩm) | 5 | — |
+| Long (DE) | — | — | Chạy `gold_signals.py` trên MinIO; thêm migration tạo 4 bảng `gold.*`; nạp PostgreSQL |
 
-Mỗi DS có nhiệm vụ bàn giao Feature Card và SQL. Long có trách nhiệm chuyển hóa SQL thành pipeline Gold hoạt động được.
+Người phụ trách rà lại Feature Card và SQL của signal mình nhận. Long đưa bước Gold vào pipeline chung.
 
 ### Thứ tự thực hiện
 
-1.  **Đợt 1 (Lõi 12 signal):** #1–4, 6–9, 12, 14, 16, 17.
-2.  **Đợt 2 (8 signal bổ sung):** #5, 10, 11, 13, 15, 18–20. Trường hợp chưa hoàn thành kịp ở tuần 2 sẽ chuyển sang danh sách ứng viên ở M4.
+1.  **Đợt 1 (7 signal dùng được để xếp danh sách hoặc lọc):** #1–4, #8, #10, #13.
+2.  **Đợt 2 (8 signal còn lại):** #5–7, #9, #11, #12, #14, #15. Bảy signal có dấu `*` chỉ dùng để nhắc hoặc cảnh báo; #14 làm cùng nhóm người bán. Nếu không kịp thì chuyển thành ứng viên ở M4.
 
 **Quy ước thêm signal sau M2:** Được phép thêm vào M4 nếu signal có thể tái sử dụng cho nhiều bài toán, đồng thời chuẩn bị đầy đủ Feature Card, DQ check, data dictionary, và các câu hỏi mẫu. Catalog sẽ chính thức khóa trước khi chạy đánh giá cuối (khoảng giữa tuần 5).
 
@@ -148,57 +158,53 @@ Tầng Silver chỉ thực hiện làm sạch dữ liệu; các cột phục v�
 
 | Cột | Signal dùng | Người cần | Xem điểm |
 |---|---|---|---|
-| Cờ đơn tách giỏ (đơn thật) | #2, #3, #5 | Ngọc | 8 |
-| Đánh giá mới nhất mỗi đơn | #12, #13 | Diệp | 10 |
-| Lượt thanh toán đầu (ROW_NUMBER() theo payment_sequential, không lọc = 1) | #19 | Quốc | đã rõ |
-| Ngưỡng lifecycle_stage | #6 | Ngọc | 9 |
+| Cờ đơn tách giỏ (đơn thật) | Chưa signal nào dùng | — | 8 |
+| Đánh giá mới nhất mỗi đơn | #4, #12, #15 | Quốc, Ngọc, Diệp | 10 |
+| Cách trả và số kỳ của đơn (`primary_payment_type`, `max_installments`, có sẵn ở Silver) | #3 | Quốc | đã rõ |
 
-## 10. Timeline 3 ngày
+## 10. Timeline
 
-M2 được triển khai trong 3 ngày (23–25/12): 2 ngày đầu dành cho công việc Đợt 1 và dựng tầng Silver; ngày thứ 3 dùng để kiểm tra, ghép catalog và tiến hành merge.
-*(Sơ đồ timeline có trong bản Google Doc.)*
+Mốc 23–25/12 của bộ 20 signal đã qua. Các bước còn lại của bộ 15 signal như dưới đây; **ngày cụ thể chờ nhóm chốt**.
 
-### Ngày 23/12
-
-- [ ] **Cả nhóm:** Họp chốt 14 điểm ở bảng đầu tài liệu, cập nhật kết quả vào cột "Kết quả họp".
-- [ ] **DS:** Chốt định nghĩa các cột ở tầng Gold và bàn giao cho Long.
-- [ ] **DS:** Bắt đầu soạn Feature Card và truy vấn SQL cho Đợt 1 trên nền Bronze.
-- [ ] **Long:** Xử lý ngay nhóm quy tắc "giữ nguyên"; xử lý điểm 1–6 sau khi họp chốt theo cleaning_rules.csv.
-
-### Ngày 24/12
-
-- [ ] **DS:** Hoàn thành Feature Card và SQL cho 12 signal Đợt 1.
-- [ ] **Long:** Hoàn thiện tầng Silver chạy được, tích hợp đầy đủ các cờ kiểm tra từ M1.
-- [ ] **Quốc:** Rà soát rò rỉ dữ liệu (leak), trường hợp khởi đầu lạnh (cold-start) và giá trị thiếu cho Đợt 1.
-
-### Ngày 25/12
-
-- [ ] **DS:** Triển khai Đợt 2 (8 signal) nếu thời gian cho phép; nếu không kịp sẽ chuyển làm ứng viên cho M4.
-- [ ] **Long:** Thiết lập bảng gold.customer_signals trong Postgres; DS chuyển nguồn dữ liệu sang Silver và tiến hành đối soát số liệu.
-- [ ] **Quốc:** Tổng hợp ghép catalog và mở PR M2; toàn nhóm review và thực hiện merge vào cuối ngày.
+- [x] **Long:** Tầng Silver chạy được, đủ cờ (PR #15).
+- [x] **Cả nhóm:** Chốt 15 signal và 4 profiling (29/12).
+- [ ] **Quốc:** Mở PR gồm `signal_catalog.md`, bản sửa của file này và `gold_signals.py`.
+- [ ] **Cả nhóm:** Xác nhận phân công ở mục 8 và ngày cho các bước dưới.
+- [ ] **Ngọc, Diệp, Quốc:** Rà Feature Card và SQL của signal mình nhận.
+- [ ] **Long:** Chạy `gold_signals.py` với Silver trên MinIO, đối chiếu số dòng với catalog.
+- [ ] **Long:** Thêm migration cho 4 bảng `gold.*`, nạp PostgreSQL, nối vào `run_all.py`.
+- [ ] **Quốc:** Rà leak và trường hợp đối tượng mới trên dữ liệu đã nạp; cả nhóm review và merge.
 
 ## 11. Việc sau họp 23/12
 
+### A. Đối chiếu bộ 20 signal cũ và bộ 15 signal mới
+
+| Signal cũ | Trong bộ mới |
+|---|---|
+| #8 monetary_total | #1, giữ nguyên định nghĩa |
+| #17 favorite_category | #2 customer_sector: gộp danh mục thành 8 ngành |
+| #19 preferred_payment_type, #20 avg_installments | #3 installment_preference |
+| #13 last_review_score, #14 late_delivery_rate | #4 customer_status, chỉ xét đơn gần nhất |
+| #1–7, #9–12, #15, #16, #18 | Không còn trong bộ 15; có thể là ứng viên ở M4 |
+
 ### B. Định nghĩa signal cần chốt thêm
 
-Mỗi điểm đã có đề xuất; cả nhóm gật hoặc sửa, rồi người phụ trách ghi vào Feature Card của signal đó.
+Mỗi điểm đã có đề xuất và `gold_signals.py` đang tính theo đề xuất đó; cả nhóm gật hoặc sửa.
 
 | # | Signal | Chỗ chưa rõ | Đề xuất | Người chốt |
 |---|---|---|---|---|
-| 1 | recency_days | Tính từ ngày mua hay ngày giao của đơn gần nhất | Ngày mua của đơn thật gần nhất, thống nhất với #4 và #5 | Ngọc |
-| 4 | customer_tenure_days | Từ đơn đầu tiên mọi trạng thái hay chỉ đơn đã giao | Mọi trạng thái (mua ≤ as_of_date), để khách cold-start cũng có giá trị | Ngọc |
-| 7 | rfm_segment | 7 phân khúc chưa có ngưỡng; F gần như luôn bằng 1 | R và M theo ngũ phân vị; F chia 2 mức (1 lần / ≥ 2 lần); Ngọc chốt tên 7 phân khúc | Ngọc |
-| 11 | freight_to_price_ratio | Hàng rẻ đẩy tỷ lệ rất cao | Tổng phí ship / tổng tiền hàng trên mọi đơn của khách, không lấy trung bình từng đơn | Diệp |
-| 16 | cancel_rate | Không có ngày huỷ nên đơn sát mốc có thể huỷ sau mốc (leak nhẹ) | Chấp nhận và ghi trong mục Leak; mẫu số là mọi đơn mua ≤ as_of_date | Diệp |
-| 17 | favorite_category | Hoà nhau thì chọn danh mục nào | Chọn danh mục có doanh thu cao hơn; bỏ 'unknown' | Quốc |
-| 19 | preferred_payment_type | Doc mâu thuẫn: "dùng nhiều nhất" và "lượt đầu" | Mỗi đơn lấy lượt có payment_sequential nhỏ nhất, rồi lấy loại xuất hiện nhiều nhất; hoà lấy đơn gần nhất; bỏ not_defined | Quốc |
-| 20 | avg_installments | Có tính boleto/voucher (luôn 1 kỳ) và 11 thanh toán 0 kỳ không | Chỉ lượt credit_card, bỏ 0 kỳ; khách không dùng thẻ thì null | Quốc |
+| 2 | customer_sector | Khách mua nhiều ngành thì chọn ngành nào | Ngành có nhiều đơn nhất; hoà thì lấy ngành của đơn gần nhất | Quốc |
+| 3 | installment_preference | Khách đổi cách trả giữa các đơn | Cách trả của nhiều đơn nhất; hoà thì lấy đơn gần nhất | Quốc |
+| 4 | customer_status | Đơn giao sau ngày mốc có tính là trễ không | Không, vì tại ngày mốc chưa biết; xếp vào `cho` | Quốc |
+| 6 | region_late_risk | Tính tỷ lệ trễ tại thời điểm nào | 12 tháng trước tháng đặt hàng, chỉ đơn đã giao trước tháng đó | Diệp |
+| 8, 12, 13, 15 | Mốc 10 đơn, 3 lần, một nửa, 20% | Số cố định hay phân vị | Bản này dùng số cố định, hợp với quy mô Olist; đổi sang phân vị nếu áp dụng cho sàn lớn hơn | Ngọc, Diệp |
+| 11 | category_season | Mới có một mùa | Chỉ gắn nhãn khi ngành có từ 100 đơn trong đợt và tăng từ 1,5 lần | Ngọc |
 
 ### C. Quy ước làm việc
 
-- Feature Card: mỗi signal một mục trong docs/m2/signal_catalog.md theo mẫu 9 mục (điểm 12); SQL đặt trong sql/signals/{tên_signal}.sql.
-- Bảng gold.customer_signals: tên cột trùng tên signal, mỗi khách một dòng; kiểu dữ liệu ghi trong Feature Card, Long chốt kiểu.
-- Nguồn SQL: ngày 24/12 DS viết trên Bronze; ngày 25/12 chuyển sang đọc Silver và đối chiếu số liệu với bản Bronze.
+- Feature Card: mỗi signal một mục trong [signal_catalog.md](signal_catalog.md) theo mẫu 9 mục (điểm 12); SQL đặt trong `src/pipeline/gold_signals.py`, mỗi profiling một câu SQL.
+- Bốn bảng Gold như mục 2: tên cột trùng tên signal, mỗi đối tượng một dòng cho mỗi `as_of_date`; kiểu dữ liệu ghi trong catalog, Long chốt kiểu.
+- Nguồn SQL: đọc Silver.
 - Mọi SQL dùng chung quy tắc chống leak ở điểm 11: chỉ đơn mua và giao ≤ as_of_date, đánh giá trả lời ≤ as_of_date.
 - Feature Card, mục "vấn đề M1 liên quan": ghi mã vấn đề lấy từ bảng `dq.eda_issues` (ví dụ `EDA-TIM-02-002`), không chép lại mô tả. Quy tắc xử lý tra ở `dq.eda_cleaning_rules`. Hai bảng này do `python -m src.pipeline.profiling` nạp (PR `m1_update_eda`).
 
@@ -206,43 +212,30 @@ Mỗi điểm đã có đề xuất; cả nhóm gật hoặc sửa, rồi ngư�
 
 Mỗi người có một issue trên GitHub ghi mô tả và output; đóng issue khi PR M2 được merge.
 
-| Người | 23/12 | 24/12 | 25/12 | Output |
-|---|---|---|---|---|
-| Long | Silver: nhóm giữ nguyên (điểm 7) và điểm 1–5 theo quyết định | Silver chạy được, đủ cờ; gửi danh sách cột Silver cho DS | Gold: purchase_group_id, đánh giá mới nhất mỗi đơn, lượt thanh toán đầu; bảng gold.customer_signals | Pipeline Silver + Gold, bảng gold.customer_signals trong Postgres |
-| Ngọc | Đẩy sql/signals/_base.sql (đơn giao hợp lệ + đơn thật) trước tối 23/12; chốt ngưỡng R/M và tên 7 phân khúc #7; Feature Card #1–4, #6 | SQL #1–4, #6, #7 (đợt 1) | #5 (đợt 2); chuyển SQL sang Silver, đối chiếu số | Feature Card + SQL #1–7 |
-| Diệp | Feature Card #12, #14, #16 | SQL #12, #14, #16 (đợt 1) | #11, #13, #15 (đợt 2); chuyển sang Silver, đối chiếu số | Feature Card + SQL #11–16 |
-| Quốc | Mẫu Feature Card và docs/m2/signal_catalog.md, gửi trước tối 23/12; Feature Card #8, #9, #17 | SQL #8, #9, #17; rà leak và cold-start 12 signal đợt 1 | #10, #18–20 (đợt 2); ghép catalog, mở PR M2 | Feature Card + SQL #8–10, #17–20; catalog ghép; PR M2 |
-
-## 12. Phụ thuộc giữa các việc và mốc giờ
-
-### Phần dùng chung (xong trong 23/12)
-
-| Việc | Ai | Ai đang chờ |
+| Người | Việc | Output |
 |---|---|---|
-| Mẫu Feature Card + khung `docs/m2/signal_catalog.md` | Quốc | Ngọc, Diệp (viết Feature Card cùng một mẫu, khỏi sửa khi ghép) |
-| `sql/signals/_base.sql`: đơn giao hợp lệ (mua và giao ≤ 2018-08-31) + `purchase_group_id` (gộp đơn ≤ 24 giờ) + `customer_unique_id` | Ngọc | Gần như mọi signal: #1–10, #14, #15, #17–20 |
+| Quốc | Mở PR cho bộ 15 signal; rà #1–4; rà leak và đối tượng mới cho cả bộ | `signal_catalog.md`, `gold_signals.py`, PR |
+| Diệp | Rà #5–7, #13–15; chốt điểm của #6, #13, #15 ở bảng B | Feature Card đã rà |
+| Ngọc | Rà #8–12; chốt điểm của #8, #11, #12 ở bảng B | Feature Card đã rà |
+| Long | Chạy Gold trên MinIO, thêm migration, nạp PostgreSQL | 4 bảng `gold.*` trong PostgreSQL |
 
-Mọi SQL signal đọc từ `_base.sql`, không tự lọc ngày mốc hay tự gộp đơn, để các signal khớp số với nhau.
+## 12. Phụ thuộc giữa các việc
+
+### Phần dùng chung
+
+Cả 15 signal đọc từ ba bước đầu trong `gold_signals.py`, không tự lọc ngày mốc, để các số khớp nhau:
+
+| Bước | Nội dung | Signal dùng |
+|---|---|---|
+| `g_orders` | Đơn mua từ 01/2017 đến ngày mốc, bỏ đơn huỷ; ngày giao và cờ trễ chỉ có khi đơn đã giao tính đến ngày mốc | Cả 15 signal |
+| `g_items` | Món hàng của các đơn trên, kèm danh mục | #2, #8–15 |
+| `g_reviews` | Đánh giá mới nhất mỗi đơn, trả lời tính đến ngày mốc | #4, #12, #15 |
 
 ### Signal phụ thuộc chéo
 
-- #9 `avg_order_value` (Quốc) = #8 / #2: cần #2 của Ngọc.
-- #7 `rfm_segment` (Ngọc) cần #1, #2 và #8 của Quốc.
-- #3, #5, #6 dùng #1, #2 (cùng Ngọc). #12, #13 (Diệp) chỉ cần bước đánh giá mới nhất mỗi đơn do Diệp tự viết.
+Không signal nào lấy kết quả của signal khác, nên bốn profiling làm song song được. Khi dùng thì ghép với nhau: chọn khách bằng #4, chọn ngành bằng #2 và #10, rồi lọc món bằng #8, #12 và #15.
 
 ### Long và DS
 
-- Long dựng Silver không chờ ai (quyết định đã chốt); DS viết SQL trên Bronze trong 24/12 nên không chờ Long.
-- Đường găng: SQL đợt 1 của DS → Long chuyển thành Gold → đối chiếu số → PR. SQL đợt 1 trễ sang tối 24/12 thì Gold không kịp 25/12.
-- Thứ tự merge: PR `m1_update_eda` (bước profiling, nạp `dq.eda_*`) merge trước PR Silver của Long. Khi merge PR Silver: nếu `README.md` conflict thì giữ cả hai phần, rồi chạy `python -m src.pipeline.profiling` một lần để schema `dq` có đủ bảng `eda_*`.
-
-### Mốc giờ
-
-| Mốc | Việc |
-|---|---|
-| Tối 23/12 | Quốc gửi mẫu Feature Card; Ngọc đẩy `_base.sql` |
-| 12h 24/12 | DS xong SQL đợt 1; Quốc xong #8 sớm để Ngọc làm #7 |
-| Chiều 24/12 | Quốc rà leak, cold-start, báo lỗi cho từng người |
-| Tối 24/12 | Long: Silver chạy được, gửi danh sách cột |
-| Sáng 25/12 | Long dựng Gold; DS chuyển SQL sang Silver |
-| Chiều 25/12 | Đối chiếu số, ghép catalog, mở PR, merge |
+- Đường găng: PR bộ 15 signal → chạy trên MinIO → migration và nạp PostgreSQL → đối chiếu số → merge.
+- Đổi định nghĩa ở bảng B mục 11 thì phải chạy lại Gold, nên chốt bảng B trước khi nạp PostgreSQL.

@@ -25,14 +25,14 @@
 │   ├── topic-1-problem-statement.md
 │   ├── PIPELINE_QUICKSTART.md
 │   ├── m1/             # m1_tonghop_report.md, m1_issues.md, m1_eda_team_design.md, review_log.md
-│   ├── m2/             # plan_m2.md
+│   ├── m2/             # plan_m2.md, signal_catalog.md
 │   └── eda/results/    # Bảng CSV tổng hợp EDA, cleaning_rules.csv, manifest.json & figures/
 ├── notebooks/          # Các notebook EDA (01_m1_eda.ipynb, 02_m1_eda_checks.ipynb)
 ├── scripts/            # Script hỗ trợ (build_m1_issues.py, setup_spark4.ps1, setup_wsl.sh)
 ├── src/                # Code lõi
 │   ├── common/         # config.py, db.py, logging_utils.py, spark_pg.py
 │   ├── pipeline/       # bronze_ingest.py, profiling.py, silver/ (package module hóa),
-│   │                   # silver_clean.py (CLI shim), run_all.py, gold_signals.py (khung M2/M3)
+│   │                   # silver_clean.py (CLI shim), run_all.py, gold_signals.py (15 signal M2)
 │   └── download_data.py
 ├── tests/              # Kiểm thử tự động (xem docs/PIPELINE_QUICKSTART.md mục 6)
 │   ├── test_profiling.py                 # Unit test thuần Python (CI)
@@ -41,7 +41,8 @@
 │       ├── test_config_and_spark_helpers.py  # Unit test thuần Python (CI)
 │       ├── test_silver_helpers.py            # Unit test thuần Python (CI)
 │       ├── test_bronze_ingest.py             # Integration test PySpark (Docker)
-│       └── test_silver_clean.py              # Integration test PySpark (Docker)
+│       ├── test_silver_clean.py              # Integration test PySpark (Docker)
+│       └── test_gold_signals.py              # Integration test PySpark (Docker)
 ├── sample_data/        # Thư mục chờ dữ liệu mẫu gọn nhẹ để test nhanh
 ├── .env.example        # Mẫu cấu hình biến môi trường (không chứa mật khẩu thật)
 ├── pyproject.toml      # Nguồn quản lý dependency duy nhất (không dùng requirements.txt)
@@ -138,7 +139,7 @@ Logic EDA chỉ nằm trong `notebooks/01_m1_eda.ipynb` và `notebooks/02_m1_eda
 | Bronze (`src/pipeline/bronze_ingest.py`, `run_all.py`) | Chạy được |
 | Profiling M1 (`notebooks/01`, `02` → `src/pipeline/profiling.py` → `dq.eda_*`) | Chạy được |
 | Silver (`src/pipeline/silver/`, `silver_clean.py`, `run_all.py --stage silver`) | Chạy được |
-| Gold (`src/pipeline/gold_signals.py`) | Bản nháp, chưa dùng; viết lại ở M2 theo `docs/m2/plan_m2.md` |
+| Gold (`src/pipeline/gold_signals.py`) | Tính 15 signal theo `docs/m2/signal_catalog.md`; chưa nối vào `run_all.py`, chưa nạp PostgreSQL |
 
 > Xem hướng dẫn chi tiết cho cả **Bronze và Silver** (tối ưu Spark/S3A/JDBC, chế độ streaming, biến môi trường tuning/logging như `SPARK_SHUFFLE_PARTITIONS` / `SPARK_LOG_LEVEL` / `LOG_FORMAT`, cách đọc dữ liệu Bronze/Silver từ MinIO để làm EDA, quản lý migration `yoyo`, và cách chạy kiểm thử `pytest`) tại [docs/PIPELINE_QUICKSTART.md](docs/PIPELINE_QUICKSTART.md).
 
