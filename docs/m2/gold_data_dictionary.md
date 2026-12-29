@@ -2,7 +2,7 @@
 
 > Từ điển dữ liệu dành cho người dùng nghiệp vụ (Marketing, Sales, Ops) không viết SQL **và** làm nguồn truy xuất ngữ nghĩa (retrieval corpus) cho Agent NL→SQL ở M4 (xem [topic-1-problem-statement.md](../topic-1-problem-statement.md) mục M4.1).
 >
-> Tài liệu này đồng bộ với [signal_catalog.md](signal_catalog.md), [plan_m2.md](plan_m2.md) và [005_gold_views.sql](../../migrations/005_gold_views.sql). Số liệu đối chiếu snapshot thực tế **chưa điền tay** — hãy chạy [gold_snapshot_report.sql](../../scripts/gold_snapshot_report.sql) sau khi nạp PostgreSQL rồi cập nhật mục 6.
+> Tài liệu này đồng bộ với [signal_catalog.md](signal_catalog.md), [plan_m2.md](plan_m2.md) và [005_gold_views.sql](../../migrations/005_gold_views.sql). Số liệu đối chiếu của snapshot `2018-08-31` nằm ở mục 6; khi nạp snapshot mới, chạy [gold_snapshot_report.sql](../../scripts/gold_snapshot_report.sql) rồi cập nhật mục đó.
 
 ---
 
@@ -18,7 +18,8 @@
 | **Chống rò rỉ (`anti-leakage`)** | Không tin `order_status = 'delivered'` đơn lẻ vì có `59` đơn mua trước mốc nhưng giao sau mốc (tham chiếu `signal_catalog.md` / `plan_m2.md`). Chỉ coi là đã giao khi `order_delivered_ts <= as_of_date`. Đánh giá chỉ lấy `review_answer_ts <= as_of_date`, mỗi đơn lấy đánh giá trả lời muộn nhất, loại `64` dòng `has_review_before_purchase`. |
 | **Lọc giao trễ an toàn** | Luôn lọc `delivery_delay_days IS NOT NULL AND NOT has_timestamp_anomaly`. Trong Silver, cờ `is_delivered_late` được coalesce thành `FALSE` cho đơn thiếu ngày giao hoặc sai thứ tự thời gian nên kiểm tra `is_delivered_late IS NOT NULL` không có tác dụng. |
 | **Định danh thực thể** | Khách hàng thật là `customer_unique_id` (không phải `customer_id`, vì mỗi đơn tạo một `customer_id` mới). Khóa đánh giá là `(review_id, order_id)`. |
-| **Đơn thật (`24h`)** | Khi đếm lần mua thực (ví dụ chọn `customer_sector`), các đơn giao hợp lệ liên tiếp của cùng `customer_unique_id` cách nhau `<= 24` giờ được gộp thành 1 lần mua thực (`purchase_group_id`). |
+| **Đơn thật (`24h`)** | Khi đếm lần mua thực (ví dụ chọn `customer_sector`), các đơn hợp lệ liên tiếp (kể cả chưa giao) của cùng `customer_unique_id` cách nhau `<= 24` giờ được gộp thành 1 lần mua thực (`purchase_group_id`). |
+| **Một bản dữ liệu phục vụ** | PostgreSQL `gold.*` chỉ nhận `dataset_version = kaggle_v1`. Bản thử (`sample_v1`, `eval_injected_v1`) phải chạy kèm `--skip-pg-load`, nếu không pipeline dừng và báo lỗi để tránh ghi đè số liệu thật. |
 | **Lưu trữ phân tầng** | Bronze và Silver nằm trên MinIO (Parquet); PostgreSQL chỉ phục vụ **Gold + DQ** cho Agent M4. |
 
 ---
@@ -41,6 +42,7 @@
 | `last_monthly_payment` | `NUMERIC(12, 2) CHECK (last_monthly_payment IS NULL OR last_monthly_payment >= 0)` | Số tiền thẻ ước tính trả mỗi tháng của đơn gần nhất (BRL) | `>= 0` | `NULL` nếu đơn gần nhất không dùng `credit_card`. Tính riêng dòng `credit_card` (không dùng `orders.payment_total` vì lẫn voucher/boleto) |
 | `days_since_delivery` | `INTEGER CHECK (days_since_delivery IS NULL OR days_since_delivery >= 0)` | Số ngày từ lúc nhận hàng của đơn gần nhất tới cuối ngày `as_of_date` | Số nguyên `>= 0` | `NULL` nếu đơn gần nhất chưa giao tính đến `as_of_date` |
 | `last_installments` | `INTEGER CHECK (last_installments IS NULL OR last_installments >= 1)` | Số kỳ trả góp thẻ lớn nhất (`max_installments`) của đơn gần nhất | Số nguyên `>= 1` | `NULL` nếu đơn gần nhất không có `primary_payment_type = 'credit_card'` hoặc `max_installments < 1` |
+| `purchased_product_ids` | `TEXT[]` | Các sản phẩm khách đã mua trong đơn hợp lệ | Danh sách `product_id` | Dùng để không gợi ý lại món đã mua. `NULL` chỉ ở snapshot nạp trước migration `006` |
 
 ---
 
@@ -62,6 +64,7 @@
 | `order_purchase_ts` | `TIMESTAMP NOT NULL` | Thời điểm đặt hàng | Trong `[2017-01-01, cuối as_of_date]` | Không `NULL` |
 | `delivery_state` | `TEXT NOT NULL CHECK (delivery_state IN (...))` | Trạng thái giao thực tế quan sát tại `as_of_date` | `delivered`, `in_transit`, `awaiting_handover` | Không `NULL`; xác định bằng mốc thời gian `<= as_of_date`, không dựa vào `order_status` |
 | `days_since_delivery` | `INTEGER CHECK (days_since_delivery IS NULL OR days_since_delivery >= 0)` | Số ngày từ lúc giao hàng tới cuối `as_of_date` | Số nguyên `>= 0` | `NULL` nếu `delivery_state <> 'delivered'` |
+| `order_estimated_ts` | `TIMESTAMP` | Ngày hẹn giao đã báo cho khách lúc đặt | Ngày giờ | Dùng tính số ngày quá hẹn. `NULL` chỉ ở snapshot nạp trước migration `006` |
 
 ---
 
@@ -110,10 +113,10 @@ Mọi view chỉ trả về snapshot `MAX(as_of_date)` của bảng chính và �
 
 ### 3.1 `gold.v_customer_actions` — Liên hệ lúc nào, mời món gì, ghi giá ra sao
 
-- **Nguồn:** `gold.customer_signals` nối trái sản phẩm đứng đầu mỗi ngành (`top_product_per_sector`) từ `gold.product_signals` + `gold.seller_signals` (cùng `as_of_date`).
+- **Nguồn:** `gold.customer_signals` nối trái sản phẩm xếp hạng theo ngành (`ranked_products`) từ `gold.product_signals` + `gold.seller_signals` (cùng `as_of_date`).
 - **Điều kiện sản phẩm đủ chuẩn gợi ý:** `sector NOT IN ('unknown', 'other')`, `product_recent_orders >= 5`, `product_early_bad_reviews < 3` (hoặc `NULL`), `category_growth <> 'declining'` (hoặc `NULL`), `seller_prior_bad_rate < 0.20` (hoặc `NULL`).
-- **Thứ tự chọn 1 món đầu mỗi ngành:** `product_recent_orders DESC`, `COALESCE(product_early_bad_reviews, 0) ASC`, `median_price ASC`, `product_id ASC`.
-- **Quy tắc gắn gợi ý:** chỉ gắn khi `customer_status = 'ready_to_reoffer'` và `customer_sector NOT IN ('unknown', 'other')` và có sản phẩm đủ chuẩn cùng ngành.
+- **Thứ tự xếp hạng món trong ngành:** `product_recent_orders DESC`, `COALESCE(product_early_bad_reviews, 0) ASC`, `median_price ASC`, `product_id ASC`.
+- **Quy tắc gắn gợi ý:** chỉ gắn khi `customer_status = 'ready_to_reoffer'` và `customer_sector NOT IN ('unknown', 'other')` và có sản phẩm đủ chuẩn cùng ngành. Mỗi khách nhận món hạng cao nhất mà khách **chưa mua**, nên đa số khách cùng ngành nhận cùng một món.
 - **Ánh xạ `action`:** `needs_care → care_contact`, `ready_to_reoffer → reoffer`, `wait → hold`, `dormant → low_priority`.
 - **Cách hiển thị giá (`price_display_mode`):** `'monthly_installment'` khi `installment_preference IN ('cc_6plus', 'cc_2_5x') AND last_installments >= 2`, ngược lại `'full_price'`.
 - **Cột đầu ra (16 cột):** `as_of_date`, `customer_unique_id`, `monetary_total`, `customer_sector`, `installment_preference`, `customer_status`, `days_since_delivery`, `last_monthly_payment`, `last_installments`, `action`, `suggested_product_id`, `suggested_category`, `suggested_price`, `price_display_mode`, `suggested_monthly_price` (`ROUND(suggested_price / last_installments, 2)` khi hiển thị theo tháng), `has_recommendation`.
@@ -127,34 +130,40 @@ Mọi view chỉ trả về snapshot `MAX(as_of_date)` của bảng chính và �
 
 - **Nguồn:** `gold.order_signals` tại `MAX(as_of_date)`.
 - **Phạm vi ứng viên:** đơn chưa giao (`delivery_state <> 'delivered'`) **hoặc** đơn `multi_seller` đã giao trong vòng `0–7` ngày gần nhất (`days_since_delivery BETWEEN 0 AND 7`). Chỉ giữ dòng bật ít nhất 1 cờ cảnh báo.
-- **Ba cờ cảnh báo:**
-  - `alert_near_promise`: chưa giao và `days_to_promise_at_handover <= 3` (khác `NULL`).
-  - `alert_high_risk_region`: chưa giao và `region_late_risk = 'high_risk'` (trả `FALSE` khi `region_late_risk IS NULL`).
+- **Bốn cờ cảnh báo:**
+  - `alert_overdue`: chưa giao và đã qua ngày hẹn (`days_overdue > 0`).
+  - `alert_near_promise`: chưa giao, chưa quá hẹn và `days_to_promise_at_handover <= 3` (khác `NULL`).
+  - `alert_high_risk_region`: chưa giao, chưa quá hẹn và `region_late_risk = 'high_risk'` (trả `FALSE` khi `region_late_risk IS NULL`).
   - `alert_multi_seller`: `basket_type = 'multi_seller'`.
 - **Thứ tự ưu tiên `action`:**
-  1. `alert_multi_seller AND alert_near_promise` → `'check_multi_package_and_warn_delay'`
-  2. `alert_multi_seller` → `'check_multi_package'`
-  3. `alert_near_promise` → `'warn_delay_near_promise'`
-  4. `alert_high_risk_region` → `'set_buffer_high_risk_region'`
-- **Cột đầu ra (15 cột):** `as_of_date`, `order_id`, `customer_unique_id`, `customer_state`, `order_purchase_ts`, `delivery_state`, `days_since_delivery`, `basket_type`, `region_late_risk`, `region_late_rate_prior`, `days_to_promise_at_handover`, `alert_near_promise`, `alert_high_risk_region`, `alert_multi_seller`, `action`.
+  1. Quá hẹn trên `30` ngày → `'investigate_stuck_order'` (đơn treo lâu, cần tra lại trạng thái)
+  2. Quá hẹn `1–30` ngày → `'contact_overdue'` (liên hệ khách ngay)
+  3. `alert_multi_seller AND alert_near_promise` → `'check_multi_package_and_warn_delay'`
+  4. `alert_multi_seller` → `'check_multi_package'`
+  5. `alert_near_promise` → `'warn_delay_near_promise'`
+  6. `alert_high_risk_region` → `'set_buffer_high_risk_region'`
+- **Cột đầu ra (18 cột):** `as_of_date`, `order_id`, `customer_unique_id`, `customer_state`, `order_purchase_ts`, `delivery_state`, `days_since_delivery`, `basket_type`, `region_late_risk`, `region_late_rate_prior`, `days_to_promise_at_handover`, `alert_near_promise`, `alert_high_risk_region`, `alert_multi_seller`, `action`, `order_estimated_ts`, `days_overdue`, `alert_overdue`.
 - **Câu hỏi nghiệp vụ mẫu:**
-  1. *"Hiện có bao nhiêu đơn vừa nhiều người bán vừa sắp trễ hẹn giao (`check_multi_package_and_warn_delay`)?"*
-  2. *"Bang nào đang có nhiều đơn chưa giao rơi vào cảnh báo `alert_high_risk_region` nhất?"*
-  3. *"Danh sách đơn `multi_seller` vừa giao trong 7 ngày qua để CSKH hỏi khách đã nhận đủ kiện chưa?"*
+  1. *"Đơn nào đã quá ngày hẹn mà khách chưa nhận được hàng (`contact_overdue`)?"*
+  2. *"Hiện có bao nhiêu đơn vừa nhiều người bán vừa sắp trễ hẹn giao (`check_multi_package_and_warn_delay`)?"*
+  3. *"Bang nào đang có nhiều đơn chưa giao rơi vào cảnh báo `alert_high_risk_region` nhất?"*
+  4. *"Danh sách đơn `multi_seller` vừa giao trong 7 ngày qua để CSKH hỏi khách đã nhận đủ kiện chưa?"*
 
 ### 3.3 `gold.v_product_actions` — Món nào nên đẩy, món nào nên dừng
 
 - **Nguồn:** `gold.product_signals` nối trái `gold.seller_signals` theo `(as_of_date, main_seller_id)`. Chỉ giữ dòng có `action IS NOT NULL`.
 - **Thứ tự ưu tiên `action`:**
   1. `product_early_bad_reviews >= 3` → `'check_quality'`
-  2. `product_growth = 'surging'` → `'push_careful_stock'`
-  3. `product_recent_orders >= 10 OR (product_recent_orders >= 5 AND category_growth = 'growing')` → `'push'`
-  4. `category_season IS NOT NULL` → `'prepare_season'`
+  2. Người bán chính có `seller_prior_bad_rate >= 0.20` và món đang bán (thuộc top 5% hoặc từ 5 đơn) → `'pause_ads_bad_seller'`
+  3. `product_growth = 'cooling'` → `'watch_cooling'`
+  4. `product_growth = 'surging'` → `'push_careful_stock'`
+  5. `product_recent_orders >= 10 OR (product_recent_orders >= 5 AND category_growth = 'growing')` → `'push'`
+  6. `category_season IS NOT NULL`, có bán trong 28 ngày và người bán chính không bị chê nhiều → `'prepare_season'`
 - **Cột đầu ra (13 cột):** `as_of_date`, `product_id`, `category`, `sector`, `median_price`, `main_seller_id`, `main_seller_bad_rate`, `product_recent_orders`, `product_growth`, `category_growth`, `category_season`, `product_early_bad_reviews`, `action`.
 - **Câu hỏi nghiệp vụ mẫu:**
   1. *"Những sản phẩm nào cần tạm dừng quảng cáo để kiểm tra chất lượng (`check_quality`)?"*
   2. *"Món nào đang tăng nóng (`push_careful_stock`) cần cân nhắc tồn kho trước khi chạy thêm ngân sách?"*
-  3. *"Các sản phẩm nên đẩy (`push`) thuộc ngành nào, và có món nào mà shop chính đang có `main_seller_bad_rate >= 0.20` không?"*
+  3. *"Các sản phẩm nên đẩy (`push`) thuộc ngành nào, và món nào phải tạm ngừng quảng cáo vì người bán hay bị chê (`pause_ads_bad_seller`)?"*
   4. *"Những sản phẩm nào cần chuẩn bị trước mùa lễ (`prepare_season`)?"*
 
 ### 3.4 `gold.v_seller_actions` — Ai cần hỗ trợ, ai cần nhắc
@@ -163,7 +172,7 @@ Mọi view chỉ trả về snapshot `MAX(as_of_date)` của bảng chính và �
 - **Bốn cờ không loại trừ nhau:**
   - `flag_order_drop`: `seller_order_drop IS NOT NULL AND seller_order_drop >= 0.5`.
   - `flag_often_criticized`: `seller_prior_bad_rate IS NOT NULL AND seller_prior_bad_rate >= 0.20 AND orders_30d > 0`.
-  - `flag_new_low`: `seller_age_days < 90 AND NOT is_first_order_left_censored AND seller_first_30d_orders < 4`.
+  - `flag_new_low`: `seller_age_days` từ `30` đến `89` (đủ 30 ngày đầu mới kết luận) `AND NOT is_first_order_left_censored AND seller_first_30d_orders < 4`.
   - `flag_new_good`: `seller_age_days < 90 AND NOT is_first_order_left_censored AND seller_first_30d_orders >= 10`.
 - **Thứ tự ưu tiên `segment`:** `order_drop` → `often_criticized` → `new_low` → `new_good` → `stable` (`seller_order_drop < 0.5`) → `other`.
 - **Cột đầu ra (13 cột):** `as_of_date`, `seller_id`, `orders_30d`, `seller_order_drop`, `seller_first_30d_orders`, `seller_prior_bad_rate`, `seller_age_days`, `is_first_order_left_censored`, `flag_order_drop`, `flag_often_criticized`, `flag_new_low`, `flag_new_good`, `segment`.
@@ -231,8 +240,8 @@ Get-Content -Raw scripts/gold_snapshot_report.sql | docker exec -i olist_dw sh -
 | `as_of_date` mới nhất | `2018-08-31` | `1` snapshot |
 | Số dòng `gold.customer_signals` | `94,703` | `dormant`: `79,024`, `ready_to_reoffer`: `9,146`, `wait`: `4,874`, `needs_care`: `1,659`; `unknown` sector: `1,321` (`1.39%`) |
 | Tổng GMV (`SUM(monetary_total)`) | `13,168,033.51 BRL` | Khớp 100% Silver `order_items.price` cho đơn đã giao `<= 2018-08-31` |
-| Số dòng `gold.order_signals` | `97,905` | `96,144` delivered, `1,161` in_transit, `600` awaiting_handover; `872` đơn cảnh báo trong `v_order_alerts` |
-| Số dòng `gold.product_signals` | `32,578` | `28` hot `>=10`, `101` steady `5–9`, `87` `early_bad >= 3`, `600` (`1.84%`) `unknown` |
-| Số dòng `gold.seller_signals` | `3,029` | `71` `flag_order_drop`, `135` `flag_often_criticized` active 30d (`261` toàn bộ), `395` `flag_new_low`, `25` `flag_new_good`, `186` `stable` |
-| Tỷ lệ phủ gợi ý trên `ready_to_reoffer` | `8,873 / 9,146 (97.02%)` | `11` nhóm ngành có sản phẩm đạt chuẩn; `273` không có gợi ý |
+| Số dòng `gold.order_signals` | `97,905` | `96,144` delivered, `1,161` in_transit, `600` awaiting_handover; `1,797` đơn trong `v_order_alerts`: `1,582` treo lâu, `176` quá hẹn 1–30 ngày, `38` nhiều người bán vừa giao, `1` bang hay trễ |
+| Số dòng `gold.product_signals` | `32,578` | `28` hot `>=10`, `101` steady `5–9`, `87` `early_bad >= 3`, `600` (`1.84%`) `unknown`. `v_product_actions`: `87` check_quality, `14` pause_ads_bad_seller, `51` watch_cooling, `47` push_careful_stock, `26` push, `1,177` prepare_season |
+| Số dòng `gold.seller_signals` | `3,029` | `71` `flag_order_drop`, `135` `flag_often_criticized` active 30d (`261` toàn bộ), `272` `flag_new_low`, `25` `flag_new_good`, `186` `stable` |
+| Tỷ lệ phủ gợi ý trên `ready_to_reoffer` | `8,873 / 9,146 (97.02%)` | `11` nhóm ngành có sản phẩm đạt chuẩn, `23` món khác nhau được gợi ý, không món nào khách đã mua; `273` không có gợi ý |
 | Số check DQ fail ở lần `gold_batch` mới nhất | `0` | `22/22 P0 PASS`, `2/2 P1` thông tin, `0` bảng `staging.*` tồn dư |

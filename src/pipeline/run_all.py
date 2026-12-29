@@ -163,6 +163,11 @@ def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     if args.mode == "stream" and args.stage != "bronze":
         raise ValueError("--mode stream is only supported with --stage bronze.")
+    if args.stage in {"gold", "silver-gold", "all"} and not args.skip_pg_load:
+        # Kiểm tra trước khi chạy Bronze/Silver để không mất công rồi mới báo lỗi.
+        from src.pipeline.gold_signals import ensure_serving_version
+
+        ensure_serving_version("sample" if args.sample else args.dataset_version)
 
     cfg = get_settings()
     run_prefix = "bronze_stream" if args.mode == "stream" else args.stage.replace("-", "_")

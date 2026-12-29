@@ -154,9 +154,14 @@ def test_004_migration_matches_gold_table_columns() -> None:
     sql_text = (PROJECT_ROOT / "migrations" / "004_gold_signals.sql").read_text(encoding="utf-8")
     assert re.search(r"CREATE\s+SCHEMA\s+IF\s+NOT\s+EXISTS\s+staging\s*;", sql_text, re.IGNORECASE)
     assert not _find_semicolons_in_single_quotes(sql_text)
+    added_sql = (PROJECT_ROOT / "migrations" / "006_gold_view_fixes.sql").read_text(
+        encoding="utf-8"
+    )
+    assert not _find_semicolons_in_single_quotes(added_sql)
 
     for table, expected_cols in GOLD_TABLE_COLUMNS.items():
         cols, pk_def = _extract_create_table_columns(sql_text, "gold", table)
+        cols += re.findall(rf"ALTER TABLE gold\.{table} ADD COLUMN IF NOT EXISTS (\w+)", added_sql)
         assert tuple(cols) == expected_cols, f"Column mismatch for gold.{table}"
         entity_key = GOLD_TABLES[table][0]
         assert re.search(
@@ -471,6 +476,28 @@ def test_gold_dq_lifecycle_success_and_failure(
                 run_id="gold_fail_02",
             )
     assert any("pg unavailable" in rec.getMessage() for rec in caplog.records)
+
+
+def test_trial_dataset_cannot_overwrite_serving_gold(
+    monkeypatch: pytest.MonkeyPatch,
+    make_settings: Callable[..., Settings],
+) -> None:
+    cfg = make_settings(dataset_version="kaggle_v1")
+    monkeypatch.setattr(run_all, "get_settings", lambda: cfg)
+
+    with pytest.raises(ValueError, match="--skip-pg-load"):
+        gold_signals.run_gold_signals(
+            object(),  # type: ignore[arg-type]
+            dataset_version="eval_injected_v1",
+            as_of_date="2018-08-31",
+            settings=cfg,
+        )
+    for argv in (
+        ["--stage", "gold", "--dataset-version", "sample_v1"],
+        ["--stage", "all", "--sample"],
+    ):
+        with pytest.raises(ValueError, match="--skip-pg-load"):
+            run_all.main(argv)
 
 
 def test_run_all_and_gold_cli_parse_args(
