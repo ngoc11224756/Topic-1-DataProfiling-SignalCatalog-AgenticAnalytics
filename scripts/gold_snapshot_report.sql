@@ -1,6 +1,6 @@
 -- Read-only snapshot reconciliation & DQ diagnostic report for PostgreSQL Gold layer.
 -- Usage (Windows PowerShell):
---   Get-Content scripts/gold_snapshot_report.sql | docker exec -i olist_dw psql -U $env:POSTGRES_USER -d olist_analytics
+--   Get-Content -Raw scripts/gold_snapshot_report.sql | docker exec -i olist_dw sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'
 
 \echo '=== 1. Snapshot Summary: Latest as_of_date, Row Counts & Total GMV ==='
 WITH customer_stats AS (

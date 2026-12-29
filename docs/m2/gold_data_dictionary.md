@@ -220,19 +220,19 @@ Hành vi từ chối đúng lúc là tiêu chí đánh giá chính của đề t
 - Định nghĩa View & `COMMENT ON` trong PostgreSQL: [005_gold_views.sql](../../migrations/005_gold_views.sql)
 - Script đối chiếu snapshot chỉ đọc: [gold_snapshot_report.sql](../../scripts/gold_snapshot_report.sql)
 
-### Bảng điền số sau khi chạy `gold_snapshot_report.sql`
+### Số liệu snapshot đã đối chiếu (`kaggle_v1`, `as_of_date = 2018-08-31`)
 
 ```powershell
-Get-Content scripts/gold_snapshot_report.sql | docker exec -i olist_dw psql -U $env:POSTGRES_USER -d olist_analytics
+Get-Content -Raw scripts/gold_snapshot_report.sql | docker exec -i olist_dw sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'
 ```
 
-| Chỉ số | Giá trị thực tế (chờ chạy report) | Ghi chú |
+| Chỉ số | Giá trị thực tế | Ghi chú |
 |---|---|---|
-| `as_of_date` mới nhất | *(chưa điền)* | Kỳ vọng `2018-08-31` ở mốc M2 |
-| Số dòng `gold.customer_signals` | *(chưa điền)* | Tham chiếu `plan_m2.md`: `94,703` khách |
-| Tổng GMV (`SUM(monetary_total)`) | *(chưa điền)* | Kiểm tra khớp Silver `delivered_ts <= as_of_date` |
-| Số dòng `gold.order_signals` | *(chưa điền)* | Đơn hợp lệ `2017-01` → `as_of_date` |
-| Số dòng `gold.product_signals` | *(chưa điền)* | Sản phẩm có `>= 1` đơn hợp lệ |
-| Số dòng `gold.seller_signals` | *(chưa điền)* | Người bán có `>= 1` đơn hợp lệ |
-| Tỷ lệ phủ gợi ý trên `ready_to_reoffer` | *(chưa điền)* | Từ mục 2 của `gold_snapshot_report.sql` |
-| Số check DQ fail ở lần `gold_batch` mới nhất | *(chưa điền)* | Kỳ vọng `0` lỗi mức chặn |
+| `as_of_date` mới nhất | `2018-08-31` | `1` snapshot |
+| Số dòng `gold.customer_signals` | `94,703` | `dormant`: `79,024`, `ready_to_reoffer`: `9,146`, `wait`: `4,874`, `needs_care`: `1,659`; `unknown` sector: `1,321` (`1.39%`) |
+| Tổng GMV (`SUM(monetary_total)`) | `13,168,033.51 BRL` | Khớp 100% Silver `order_items.price` cho đơn đã giao `<= 2018-08-31` |
+| Số dòng `gold.order_signals` | `97,905` | `96,144` delivered, `1,161` in_transit, `600` awaiting_handover; `872` đơn cảnh báo trong `v_order_alerts` |
+| Số dòng `gold.product_signals` | `32,578` | `28` hot `>=10`, `101` steady `5–9`, `87` `early_bad >= 3`, `600` (`1.84%`) `unknown` |
+| Số dòng `gold.seller_signals` | `3,029` | `71` `flag_order_drop`, `135` `flag_often_criticized` active 30d (`261` toàn bộ), `395` `flag_new_low`, `25` `flag_new_good`, `186` `stable` |
+| Tỷ lệ phủ gợi ý trên `ready_to_reoffer` | `8,873 / 9,146 (97.02%)` | `11` nhóm ngành có sản phẩm đạt chuẩn; `273` không có gợi ý |
+| Số check DQ fail ở lần `gold_batch` mới nhất | `0` | `22/22 P0 PASS`, `2/2 P1` thông tin, `0` bảng `staging.*` tồn dư |

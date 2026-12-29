@@ -182,7 +182,7 @@ Mốc 23–25/12 của bộ 20 signal đã qua. Các bước còn lại của b�
 - [ ] **Cả nhóm:** Xác nhận phân công ở mục 8 và ngày cho các bước dưới.
 - [ ] **Ngọc, Diệp, Quốc:** Rà Feature Card và SQL của signal mình nhận.
 - [x] **Long:** Thêm migration `004_gold_signals.sql` và `005_gold_views.sql` (4 bảng `gold.*`, 4 view `gold.v_*`, `COMMENT ON`, phân quyền `agent_reader`), hàm nạp nguyên tử PostgreSQL qua `staging.*`, nối vào `run_all.py` (`--stage gold` / `silver-gold` / `all`), data dictionary và unit/integration test (nhánh `feat/gold-postgres`).
-- [ ] **Long:** Chạy `run_all --stage gold` với Silver trên MinIO, nạp PostgreSQL và chạy `scripts/gold_snapshot_report.sql` để đối chiếu số dòng với catalog.
+- [x] **Long:** Chạy `run_all --stage gold` với Silver trên MinIO, nạp PostgreSQL và chạy `scripts/gold_snapshot_report.sql` để đối chiếu số dòng với catalog (đã đối chiếu mốc `2018-08-31`: `94,703` khách, `13,168,033.51 BRL`, `97,905` đơn, `32,578` SP, `3,029` người bán, `22/22 P0 PASS`).
 - [ ] **Quốc:** Rà leak và trường hợp đối tượng mới trên dữ liệu đã nạp; cả nhóm review và merge.
 
 ## 11. Việc sau họp 23/12

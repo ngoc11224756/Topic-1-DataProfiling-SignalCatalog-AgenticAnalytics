@@ -132,7 +132,7 @@ docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl
 docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoint python pyspark-etl -m src.pipeline.gold_signals --dataset-version kaggle_v1 --as-of-date 2018-08-31
 
 # Chạy báo cáo đối chiếu snapshot chỉ đọc trong PostgreSQL
-Get-Content scripts/gold_snapshot_report.sql | docker exec -i olist_dw psql -U $env:POSTGRES_USER -d olist_analytics
+Get-Content -Raw scripts/gold_snapshot_report.sql | docker exec -i olist_dw sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'
 ```
 
 ---
