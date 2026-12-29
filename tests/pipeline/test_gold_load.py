@@ -152,9 +152,7 @@ class _FakeDataFrame:
 
 def test_004_migration_matches_gold_table_columns() -> None:
     sql_text = (PROJECT_ROOT / "migrations" / "004_gold_signals.sql").read_text(encoding="utf-8")
-    assert re.search(
-        r"CREATE\s+SCHEMA\s+IF\s+NOT\s+EXISTS\s+staging\s*;", sql_text, re.IGNORECASE
-    )
+    assert re.search(r"CREATE\s+SCHEMA\s+IF\s+NOT\s+EXISTS\s+staging\s*;", sql_text, re.IGNORECASE)
     assert not _find_semicolons_in_single_quotes(sql_text)
 
     for table, expected_cols in GOLD_TABLE_COLUMNS.items():
@@ -392,13 +390,13 @@ def test_gold_dq_lifecycle_success_and_failure(
     monkeypatch.setattr(
         gold_signals,
         "load_gold_to_postgres",
-        lambda _t, as_of, settings=None: (pg_loads.append((as_of, settings)) or good_counts),
+        lambda _t, as_of, settings=None: pg_loads.append((as_of, settings)) or good_counts,
     )
     monkeypatch.setattr(gold_signals, "start_pipeline_run", lambda **kw: starts.append(kw))
     monkeypatch.setattr(
         gold_signals,
         "complete_pipeline_run",
-        lambda **kw: (completions.append(kw) or len(kw.get("checks", ()))),
+        lambda **kw: completions.append(kw) or len(kw.get("checks", ())),
     )
 
     result = gold_signals.run_gold_signals(

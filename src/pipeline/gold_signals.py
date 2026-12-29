@@ -810,10 +810,7 @@ def evaluate_gold_dq(
             "P0",
             missing_customers == 0,
             missing_customers,
-            (
-                f"Found {missing_customers} order(s) missing customer_unique_id "
-                "in customer_signals."
-            ),
+            (f"Found {missing_customers} order(s) missing customer_unique_id in customer_signals."),
         )
     )
 
