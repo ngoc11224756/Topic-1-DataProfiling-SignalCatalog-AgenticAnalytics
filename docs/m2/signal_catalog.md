@@ -1,7 +1,7 @@
 # Signal Catalog: 15 signal và 4 profiling
 
 > **Bộ signal nhóm chốt ngày 29/12/2026**, đồng bộ trực tiếp với kết quả EDA chống rò rỉ trên tầng Silver (NB03) tại ngày mốc **`as_of_date = 2018-08-31`**.
-> Kế hoạch và phân công: [plan_m2.md](plan_m2.md). Code pipeline hiện tại: [gold_signals.py](../../src/pipeline/gold_signals.py).
+> Kế hoạch và phân công: [plan_m2.md](plan_m2.md). Chi tiết cách chọn 119 → 15 signal & 4 profiling: [signal_selection.md](signal_selection.md). Code pipeline hiện tại: [gold_signals.py](../../src/pipeline/gold_signals.py).
 >
 > **Một nguồn duy nhất:** định nghĩa, tên nhãn và số liệu trong tài liệu này khớp với [`gold_signals.py`](../../src/pipeline/gold_signals.py) và [notebook 03](../../notebooks/03_m2_eda_signals_consolidated.ipynb). Khi đổi một signal, sửa cả ba nơi trong cùng một PR.
 

@@ -25,7 +25,7 @@
 │   ├── topic-1-problem-statement.md
 │   ├── PIPELINE_QUICKSTART.md
 │   ├── m1/             # m1_tonghop_report.md, m1_issues.md, m1_eda_team_design.md, review_log.md
-│   ├── m2/             # plan_m2.md, signal_catalog.md
+│   ├── m2/             # plan_m2.md, signal_catalog.md, signal_selection.md
 │   └── eda/results/    # Bảng CSV tổng hợp EDA, cleaning_rules.csv, manifest.json & figures/
 ├── notebooks/          # Các notebook EDA (01, 02 cho M1; 03 cho 15 signal M2; team/ lưu bản gốc từng người)
 ├── scripts/            # Script hỗ trợ (build_m1_issues.py, setup_spark4.ps1, setup_wsl.sh)
