@@ -192,9 +192,12 @@ Mọi view chỉ trả về snapshot `MAX(as_of_date)` của bảng chính và �
 | `gold.v_customer_actions`, `v_order_alerts`, `v_product_actions`, `v_seller_actions` | `gold` | `SELECT` | Truy vấn nhanh theo hành động ở snapshot mới nhất |
 | `gold.state_ref` | `gold` | `SELECT` | Chuẩn hoá 27 bang Brazil (`state_code`, `state_name`, `state_name_norm`, vùng IBGE `region`/`region_pt`, thủ phủ) + index `pg_trgm` |
 | `gold.city_ref` | `gold` | `SELECT` | Tra cứu thành phố có thật trong DB (`city_norm`, `state_code`, `display_city`, `customer_count`, `seller_count`) bằng khớp mờ `pg_trgm` |
+| `gold.snapshot_registry` | `gold` | `SELECT` | Truy vết nguồn gốc snapshot (`as_of_date`, `dataset_version`, `run_id`, `loaded_at`, row counts, `total_gmv_brl`), cập nhật nguyên tử khi nạp Gold vào PostgreSQL |
 | `dq.pipeline_runs` | `dq` | `SELECT` | Lịch sử chạy batch (`run_id`, `ingest_mode`, `as_of_date`, `status`, `orders_count`, `customers_count`) |
 | `dq.dq_check_results` | `dq` | `SELECT` | Kết quả từng DQ rule (`rule_name`, `target_table`, `severity`, `passed`, `failed_row_count`, `details`) |
 | `staging.*` | `staging` | **Không có quyền** | Vùng tạm nội bộ khi nạp dữ liệu batch; không được để lộ cho Agent M4 |
+
+**Guardrail cấp DB cho role `agent_reader`:** `statement_timeout = '10s'`, `idle_in_transaction_session_timeout = '30s'`, `work_mem = '32MB'`, `default_transaction_read_only = on`.
 
 ---
 

@@ -1,7 +1,8 @@
 services:
   minio:
-    image: pgsty/silo:latest
+    image: pgsty/silo:latest  # Pin image digest/tag in production deployments
     container_name: olist_minio
+    mem_limit: ${MINIO_MEM_LIMIT:-1g}
     env_file:
       - ../.env
     environment:
@@ -9,8 +10,8 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
     command: server /data --console-address ":9001"
     ports:
-      - "${MINIO_API_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+      - "${DOCKER_BIND_HOST:-127.0.0.1}:${MINIO_API_PORT:-9000}:9000"
+      - "${DOCKER_BIND_HOST:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - minio_data:/data
     healthcheck:
@@ -20,7 +21,7 @@ services:
       retries: 10
 
   minio-init:
-    image: pgsty/mc:latest
+    image: pgsty/mc:latest  # Pin image digest/tag in production deployments
     container_name: olist_minio_init
     depends_on:
       minio:
@@ -37,6 +38,7 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: olist_dw
+    mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
     env_file:
       - ../.env
     environment:
@@ -44,7 +46,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-olist_analytics}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${DOCKER_BIND_HOST:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -58,6 +60,7 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.pyspark
     container_name: olist_pyspark_etl
+    mem_limit: ${SPARK_CONTAINER_MEM_LIMIT:-6g}
     profiles: ["etl"]
     depends_on:
       minio:

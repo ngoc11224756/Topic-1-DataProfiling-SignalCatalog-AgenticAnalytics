@@ -313,7 +313,31 @@ WHERE r.passed = FALSE
 ORDER BY r.severity ASC, r.target_table ASC, r.rule_name ASC;
 
 \echo ''
-\echo '=== 6d. Audit: Leftover staging.* tables (expected: 0 rows) ==='
+\echo '=== 6d. Snapshot Registry (provenance) ==='
+SELECT
+    as_of_date,
+    dataset_version,
+    run_id,
+    loaded_at,
+    customer_rows,
+    order_rows,
+    product_rows,
+    seller_rows,
+    total_gmv_brl
+FROM gold.snapshot_registry
+ORDER BY as_of_date DESC
+LIMIT 5;
+
+\echo ''
+\echo '=== 6e. agent_reader Role Guardrails ==='
+SELECT
+    rolname,
+    rolconfig
+FROM pg_roles
+WHERE rolname = 'agent_reader';
+
+\echo ''
+\echo '=== 6f. Audit: Leftover staging.* tables (expected: 0 rows) ==='
 SELECT
     table_schema,
     table_name,
@@ -323,7 +347,7 @@ WHERE table_schema = 'staging'
 ORDER BY table_name ASC;
 
 \echo ''
-\echo '=== 6e. Audit: agent_reader SELECT privileges on Gold tables & views (expected: true) ==='
+\echo '=== 6g. Audit: agent_reader SELECT privileges on Gold tables & views (expected: true) ==='
 SELECT
     obj.object_name,
     (to_regclass(obj.object_name) IS NOT NULL) AS object_exists,
@@ -334,6 +358,7 @@ FROM (
         ('gold.order_signals'),
         ('gold.product_signals'),
         ('gold.seller_signals'),
+        ('gold.snapshot_registry'),
         ('gold.v_customer_actions'),
         ('gold.v_order_alerts'),
         ('gold.v_product_actions'),
@@ -342,7 +367,7 @@ FROM (
 ORDER BY obj.object_name ASC;
 
 \echo ''
-\echo '=== 6f. Audit: agent_reader USAGE on staging schema (expected: false) ==='
+\echo '=== 6h. Audit: agent_reader USAGE on staging schema (expected: false) ==='
 SELECT
     s.schema_name,
     (n.oid IS NOT NULL) AS schema_exists,
