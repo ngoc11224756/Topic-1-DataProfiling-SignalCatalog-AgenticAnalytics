@@ -17,8 +17,8 @@ ORDER_SCHEMA = (
     "order_id string, customer_unique_id string, customer_state string, order_status string, "
     "order_purchase_ts timestamp, order_carrier_ts timestamp, order_delivered_ts timestamp, "
     "order_estimated_ts timestamp, item_count int, distinct_seller_count int, "
-    "items_price_total decimal(12,2), payment_total decimal(12,2), max_installments int, "
-    "primary_payment_type string, has_timestamp_anomaly boolean, is_delivered_late boolean"
+    "items_price_total decimal(12,2), max_installments int, "
+    "primary_payment_type string, has_timestamp_anomaly boolean, delivery_delay_days int"
 )
 
 
@@ -30,10 +30,10 @@ def _build(spark: Any, orders: list[dict], reviews: list[tuple] = ()) -> dict[st
         done = END - timedelta(days=o["delivered"]) if o.get("delivered") is not None else None
         sellers = o.get("sellers", ["s1"])
         o_rows.append(
-            (o["id"], o["cust"], "SP", o.get("status", "delivered"), bought,
+            (o["id"], o["cust"], o.get("state", "SP"), o.get("status", "delivered"), bought,
              bought + timedelta(days=1), done, bought + timedelta(days=4), len(sellers),
-             len(set(sellers)), Decimal(100 * len(sellers)), Decimal(120), o.get("inst", 1),
-             o.get("pay", "credit_card"), False, o.get("late", False))
+             len(set(sellers)), Decimal(100 * len(sellers)), o.get("inst", 1),
+             o.get("pay", "credit_card"), o.get("anomaly", False), 3 if o.get("late") else -1)
         )  # fmt: skip
         i_rows += [(o["id"], k, "p1", s, Decimal(100)) for k, s in enumerate(sellers, 1)]
     silver = {
@@ -42,6 +42,12 @@ def _build(spark: Any, orders: list[dict], reviews: list[tuple] = ()) -> dict[st
             i_rows,
             "order_id string, order_item_id int, product_id string, seller_id string, "
             "price decimal(12,2)",
+        ),
+        "order_payments": spark.createDataFrame(
+            [(o["id"], o.get("pay", "credit_card"), o.get("inst", 1), Decimal(120)) for o in orders]
+            + [(o["id"], "voucher", 1, Decimal(50)) for o in orders],
+            "order_id string, payment_type string, payment_installments int, "
+            "payment_value decimal(12,2)",
         ),
         "order_reviews": spark.createDataFrame(
             [(f"r{k}", oid, score, END - timedelta(days=ago), False)
@@ -71,6 +77,14 @@ def test_customer_signals(spark: Any) -> None:
             {"id": "d", "cust": "new", "ago": 15, "delivered": 5},
             {"id": "e", "cust": "old", "ago": 200, "delivered": 190},
             {"id": "f", "cust": "future", "ago": 10, "delivered": -5, "late": True},
+            {
+                "id": "h",
+                "cust": "anomaly",
+                "ago": 40,
+                "delivered": 30,
+                "late": True,
+                "anomaly": True,
+            },
             {"id": "g", "cust": "cancel", "ago": 10, "status": "canceled"},
         ],
         reviews=[("c", 1, 3), ("a", 1, -2)],  # đánh giá của "a" trả lời sau ngày mốc
@@ -78,22 +92,25 @@ def test_customer_signals(spark: Any) -> None:
 
     status = {k: v["customer_status"] for k, v in got.items()}
     assert status == {
-        "ok": "moi_lai",
-        "late": "can_cham_soc",
-        "bad": "can_cham_soc",
-        "new": "cho",
-        "old": "da_lau",
-        "future": "cho",  # giao sau ngày mốc: chưa được biết là trễ
+        "ok": "ready_to_reoffer",
+        "late": "needs_care",
+        "bad": "needs_care",
+        "new": "wait",
+        "old": "dormant",
+        "anomaly": "ready_to_reoffer",  # sai thứ tự thời gian: không kết luận là trễ
+        "future": "wait",  # giao sau ngày mốc: chưa được biết là trễ
     }
     assert got["future"]["monetary_total"] == 0
     assert got["ok"]["monetary_total"] == 100
-    assert got["ok"]["customer_sector"] == "me_be_thu_cung"
-    assert float(got["ok"]["last_monthly_payment"]) == 15
+    assert got["ok"]["customer_sector"] == "toys_baby_gifts"
+    assert float(got["ok"]["last_monthly_payment"]) == 15  # 120 / 8, không cộng voucher
+    assert got["bad"]["last_monthly_payment"] is None
+    assert got["ok"]["days_since_delivery"] == 30
     assert [got[k]["installment_preference"] for k in ("ok", "late", "bad", "new")] == [
-        "gop_dai",
-        "gop_ngan",
+        "cc_6plus",
+        "cc_2_5x",
         "boleto",
-        "tra_mot_lan",
+        "cc_1x",
     ]
 
 
@@ -103,8 +120,8 @@ def test_order_product_seller_signals(spark: Any) -> None:
     orders += [{"id": "two", "cust": "two", "ago": 300, "delivered": 290, "sellers": ["s1", "s2"]}]
     got = _build(spark, orders, reviews=[(f"n{k}", 1 if k < 3 else 5, 30) for k in range(10)])
 
-    assert got["order_signals"]["two"]["basket_type"] == "nhieu_nguoi_ban"
-    assert got["order_signals"]["n0"]["basket_type"] == "mot_mon"
+    assert got["order_signals"]["two"]["basket_type"] == "multi_seller"
+    assert got["order_signals"]["n0"]["basket_type"] == "1_item"
     assert got["order_signals"]["n0"]["days_to_promise_at_handover"] == 3
     product = got["product_signals"]["p1"]
     assert product["product_recent_orders"] == 4
@@ -113,3 +130,26 @@ def test_order_product_seller_signals(spark: Any) -> None:
     assert float(seller["seller_order_drop"]) == pytest.approx(0.6)  # 4 đơn so với mức nền 10
     assert float(seller["seller_prior_bad_rate"]) == pytest.approx(0.3)
     assert got["seller_signals"]["s2"]["seller_order_drop"] is None
+
+
+def test_early_bad_reviews_needs_ten_reviews(spark: Any) -> None:
+    orders = [{"id": f"n{k}", "cust": f"n{k}", "ago": 40 + k, "delivered": 35} for k in range(12)]
+    got = _build(spark, orders, reviews=[(f"n{k}", 1, 30) for k in range(9)])
+    assert got["product_signals"]["p1"]["product_early_bad_reviews"] is None
+    assert got["seller_signals"]["s1"]["seller_prior_bad_rate"] is None
+
+
+def test_region_late_risk_uses_only_earlier_deliveries(
+    spark: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("src.pipeline.gold_signals.MIN_LATE_HISTORY", 4)
+    old = [
+        {"id": f"{st}{k}", "cust": f"{st}{k}", "ago": 90, "delivered": 80, "state": st,
+         "late": st == "AL"}
+        for st in ("AL", "SP") for k in range(3)
+    ]  # fmt: skip
+    new = [{"id": st, "cust": st, "ago": 2, "state": st, "late": True} for st in ("AL", "SP")]
+    got = _build(spark, old + new)["order_signals"]
+    assert got["AL"]["region_late_risk"] == "high_risk"
+    assert got["SP"]["region_late_risk"] == "low_risk"
+    assert got["AL0"]["region_late_risk"] is None  # chưa có đơn nào giao trước đó
