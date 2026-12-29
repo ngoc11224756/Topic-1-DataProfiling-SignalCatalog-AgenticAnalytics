@@ -1,6 +1,6 @@
 # Signal Catalog
 
-Catalog gồm 15 signal thuộc 4 profiling: khách hàng, đơn hàng, sản phẩm và người bán. Mọi giá trị tính tại ngày mốc 31/08/2018. Mỗi signal có một Feature Card gồm định nghĩa, nguồn, cách xử lý khi thiếu dữ liệu và câu SQL. Lý do chọn từng signal xem [signal_selection.md](signal_selection.md).
+Catalog gồm 15 signal thuộc 4 profiling: khách hàng, đơn hàng, sản phẩm và người bán. Mọi giá trị tính tại ngày mốc 31/08/2018. Mỗi signal có một Feature Card gồm định nghĩa, nguồn, cách xử lý khi thiếu dữ liệu và câu SQL. Lý do chọn từng signal xem [signal_selection.md](signal_selection.md). Schema PostgreSQL đầy đủ (kèm 4 view hành động `gold.v_*`, ràng buộc `CHECK`, phân quyền `agent_reader` và quy tắc từ chối cho M4) xem [gold_data_dictionary.md](gold_data_dictionary.md).
 
 ## 1. Bảng catalog
 
@@ -32,10 +32,16 @@ Catalog gồm 15 signal thuộc 4 profiling: khách hàng, đơn hàng, sản ph
 - **Đánh giá:** mỗi đơn lấy đánh giá trả lời muộn nhất tính đến ngày mốc.
 - **Khách chưa mua lần nào:** không có trong dữ liệu Olist, nên agent phải từ chối thay vì trả `0`.
 - **SQL:** viết cho Spark SQL trên các bảng Silver. Mốc `2018-09-01` trong câu lệnh là đầu ngày sau ngày mốc.
+- **Khoá chính snapshot & cột phụ ở PostgreSQL (`gold.*`):** Mỗi bảng nền có `as_of_date DATE NOT NULL` ở cột đầu tiên và **khoá chính ghép `(as_of_date, <key>)`** (chạy lại một ngày chỉ thay thế snapshot của ngày đó, giữ nguyên lịch sử). Ngoài 15 signal, `gold_signals.py` và `migrations/004_gold_signals.sql` lưu thêm các cột phụ để nối bảng và dựng 4 view hành động mà không cần quay lại Silver:
+  - `gold.customer_signals` — PK `(as_of_date, customer_unique_id)`: `last_monthly_payment`, `days_since_delivery`, **`last_installments`**.
+  - `gold.order_signals` — PK `(as_of_date, order_id)`: `region_late_rate_prior`, **`customer_unique_id`**, **`customer_state`**, **`order_purchase_ts`**, **`delivery_state`**, **`days_since_delivery`**.
+  - `gold.product_signals` — PK `(as_of_date, product_id)`: `category`, **`sector`**, **`median_price`**, **`main_seller_id`**.
+  - `gold.seller_signals` — PK `(as_of_date, seller_id)`: `seller_age_days`, `is_first_order_left_censored`, **`orders_30d`**.
+  Chi tiết kiểu dữ liệu, miền giá trị và ý nghĩa `NULL` của từng cột xem [gold_data_dictionary.md](gold_data_dictionary.md).
 
 ## 3. Khách hàng
 
-Bốn signal dưới đây nằm trong bảng `customer_signals`, mỗi dòng là một khách.
+Bốn signal dưới đây nằm trong bảng `gold.customer_signals`, khoá chính ghép `(as_of_date, customer_unique_id)` (mỗi dòng là một khách tại một ngày mốc). Cột phụ: `last_monthly_payment`, `days_since_delivery`, `last_installments`.
 
 ### 1. `monetary_total`
 
@@ -231,7 +237,7 @@ FROM last_order;
 
 ## 4. Đơn hàng
 
-Ba signal dưới đây nằm trong bảng `order_signals`, mỗi dòng là một đơn.
+Ba signal dưới đây nằm trong bảng `gold.order_signals`, khoá chính ghép `(as_of_date, order_id)` (mỗi dòng là một đơn tại một ngày mốc). Cột phụ: `region_late_rate_prior`, `customer_unique_id`, `customer_state`, `order_purchase_ts`, `delivery_state`, `days_since_delivery`.
 
 ### 5. `basket_type`
 
@@ -334,7 +340,7 @@ WHERE order_purchase_ts >= TIMESTAMP '2017-01-01' AND order_purchase_ts < TIMEST
 
 ## 5. Sản phẩm
 
-Năm signal dưới đây nằm trong bảng `product_signals`, mỗi dòng là một sản phẩm.
+Năm signal dưới đây nằm trong bảng `gold.product_signals`, khoá chính ghép `(as_of_date, product_id)` (mỗi dòng là một sản phẩm tại một ngày mốc). Cột phụ: `category`, `sector`, `median_price`, `main_seller_id`.
 
 ### 8. `product_recent_orders`
 
@@ -614,7 +620,7 @@ FROM sold_products s LEFT JOIN first_10 f USING (product_id);
 
 ## 6. Người bán
 
-Ba signal dưới đây nằm trong bảng `seller_signals`, mỗi dòng là một người bán.
+Ba signal dưới đây nằm trong bảng `gold.seller_signals`, khoá chính ghép `(as_of_date, seller_id)` (mỗi dòng là một người bán tại một ngày mốc). Cột phụ: `seller_age_days`, `is_first_order_left_censored`, `orders_30d`.
 
 ### 13. `seller_order_drop`
 

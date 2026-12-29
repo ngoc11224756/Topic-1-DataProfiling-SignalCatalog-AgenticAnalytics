@@ -1,9 +1,8 @@
-"""Tầng Gold: tính 15 signal của M2 từ Silver, ghi Parquet lên MinIO.
+"""Tầng Gold: tính 15 signal của M2 từ Silver, kiểm tra DQ, ghi Parquet lên MinIO và nạp PostgreSQL.
 
-Định nghĩa từng signal xem `docs/m2/signal_catalog.md`. Mỗi profiling là một bảng:
+Định nghĩa từng signal xem `docs/m2/signal_catalog.md` và data dictionary
+`docs/m2/gold_data_dictionary.md`. Mỗi profiling là một bảng:
 `customer_signals` (4), `order_signals` (3), `product_signals` (5), `seller_signals` (3).
-
-Chưa nối vào `run_all.py` và chưa nạp PostgreSQL.
 
 Usage:
     python -m src.pipeline.gold_signals --dataset-version kaggle_v1
@@ -12,12 +11,28 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import time
+from collections.abc import Mapping
 from datetime import date
-from typing import TYPE_CHECKING
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any
+
+from psycopg import sql
 
 from src.common.config import Settings, get_settings
-from src.common.logging_utils import configure_logging, get_logger
-from src.common.spark_pg import get_spark
+from src.common.db import (
+    apply_migrations,
+    complete_pipeline_run,
+    get_connection,
+    start_pipeline_run,
+)
+from src.common.logging_utils import (
+    configure_logging,
+    format_summary_table,
+    generate_run_id,
+    get_logger,
+)
+from src.common.spark_pg import get_spark, write_pg
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
@@ -54,6 +69,57 @@ GOLD_TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
 }
 
+# Thứ tự cột chuẩn khớp `migrations/004_gold_signals.sql`.
+GOLD_TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
+    "customer_signals": (
+        "as_of_date",
+        "customer_unique_id",
+        "monetary_total",
+        "customer_sector",
+        "installment_preference",
+        "customer_status",
+        "last_monthly_payment",
+        "days_since_delivery",
+        "last_installments",
+    ),
+    "order_signals": (
+        "as_of_date",
+        "order_id",
+        "basket_type",
+        "region_late_risk",
+        "days_to_promise_at_handover",
+        "region_late_rate_prior",
+        "customer_unique_id",
+        "customer_state",
+        "order_purchase_ts",
+        "delivery_state",
+        "days_since_delivery",
+    ),
+    "product_signals": (
+        "as_of_date",
+        "product_id",
+        "product_recent_orders",
+        "product_growth",
+        "category_growth",
+        "category_season",
+        "product_early_bad_reviews",
+        "category",
+        "sector",
+        "median_price",
+        "main_seller_id",
+    ),
+    "seller_signals": (
+        "as_of_date",
+        "seller_id",
+        "seller_order_drop",
+        "seller_first_30d_orders",
+        "seller_prior_bad_rate",
+        "seller_age_days",
+        "is_first_order_left_censored",
+        "orders_30d",
+    ),
+}
+
 # 12 nhóm ngành của notebook 03, khớp theo phần đầu của tên danh mục tiếng Anh.
 SECTOR_PREFIXES: dict[str, str] = {
     "home_appliances": "home_appliances|small_appliances|air_conditioning|portable_kitchen",
@@ -83,6 +149,80 @@ SECTOR_SQL = (
     + " ".join(f"WHEN cat RLIKE '^({rx})' THEN '{name}'" for name, rx in SECTOR_PREFIXES.items())
     + " ELSE 'other' END"
 )
+
+VALID_SECTORS: tuple[str, ...] = (*SECTOR_PREFIXES.keys(), "other", "unknown")
+VALID_INSTALLMENT_PREFERENCES: tuple[str, ...] = (
+    "cc_6plus",
+    "cc_2_5x",
+    "cc_1x",
+    "boleto",
+    "other",
+)
+VALID_CUSTOMER_STATUSES: tuple[str, ...] = (
+    "needs_care",
+    "wait",
+    "ready_to_reoffer",
+    "dormant",
+)
+VALID_BASKET_TYPES: tuple[str, ...] = ("1_item", "multi_item_same_seller", "multi_seller")
+VALID_REGION_LATE_RISKS: tuple[str, ...] = ("high_risk", "low_risk")
+VALID_DELIVERY_STATES: tuple[str, ...] = ("delivered", "in_transit", "awaiting_handover")
+VALID_PRODUCT_GROWTHS: tuple[str, ...] = ("surging", "steady", "cooling")
+VALID_CATEGORY_GROWTHS: tuple[str, ...] = ("growing", "stable", "declining")
+
+# Các ràng buộc enum khớp CHECK trong `004_gold_signals.sql`: (cột, miền giá trị, cho phép NULL).
+_ENUM_SPECS: dict[str, tuple[tuple[str, tuple[str, ...], bool], ...]] = {
+    "customer_signals": (
+        ("customer_sector", VALID_SECTORS, False),
+        ("installment_preference", VALID_INSTALLMENT_PREFERENCES, False),
+        ("customer_status", VALID_CUSTOMER_STATUSES, False),
+    ),
+    "order_signals": (
+        ("basket_type", VALID_BASKET_TYPES, False),
+        ("region_late_risk", VALID_REGION_LATE_RISKS, True),
+        ("delivery_state", VALID_DELIVERY_STATES, False),
+    ),
+    "product_signals": (
+        ("product_growth", VALID_PRODUCT_GROWTHS, True),
+        ("category_growth", VALID_CATEGORY_GROWTHS, True),
+        ("sector", VALID_SECTORS, False),
+    ),
+    "seller_signals": (),
+}
+
+# Các điều kiện vi phạm NOT NULL / CHECK số khớp `004_gold_signals.sql`.
+_RANGE_VIOLATION_SPECS: dict[str, tuple[str, ...]] = {
+    "customer_signals": (
+        "monetary_total IS NULL OR monetary_total < 0",
+        "last_monthly_payment IS NOT NULL AND last_monthly_payment < 0",
+        "days_since_delivery IS NOT NULL AND days_since_delivery < 0",
+        "last_installments IS NOT NULL AND last_installments < 1",
+    ),
+    "order_signals": (
+        "region_late_rate_prior IS NOT NULL AND "
+        "(region_late_rate_prior < 0 OR region_late_rate_prior > 1)",
+        "customer_unique_id IS NULL",
+        "order_purchase_ts IS NULL",
+        "days_since_delivery IS NOT NULL AND days_since_delivery < 0",
+    ),
+    "product_signals": (
+        "product_recent_orders IS NULL OR product_recent_orders < 0",
+        "product_early_bad_reviews IS NOT NULL AND "
+        "(product_early_bad_reviews < 0 OR product_early_bad_reviews > 10)",
+        "category IS NULL",
+        "median_price IS NULL OR median_price < 0",
+        "main_seller_id IS NULL",
+    ),
+    "seller_signals": (
+        "seller_order_drop IS NOT NULL AND seller_order_drop > 1",
+        "seller_first_30d_orders IS NULL OR seller_first_30d_orders < 1",
+        "seller_prior_bad_rate IS NOT NULL AND "
+        "(seller_prior_bad_rate < 0 OR seller_prior_bad_rate > 1)",
+        "seller_age_days IS NULL OR seller_age_days < 0",
+        "is_first_order_left_censored IS NULL",
+        "orders_30d IS NULL OR orders_30d < 0",
+    ),
+}
 
 # Các bước dùng chung. `t0` là đầu ngày sau ngày mốc: mọi sự kiện phải xảy ra trước `t0`.
 BASE_VIEWS: tuple[tuple[str, str], ...] = (
@@ -183,7 +323,7 @@ CUSTOMER_SQL = f"""
         GROUP BY customer_unique_id
     ),
     last_order AS (
-        SELECT customer_unique_id, order_id, delivered_ts,
+        SELECT customer_unique_id, order_id, delivered_ts, primary_payment_type, max_installments,
                COALESCE(is_bad = 1, FALSE) OR COALESCE(is_late, FALSE) AS has_problem,
                FLOOR((unix_timestamp({{t0}}) - 1 - unix_timestamp(delivered_ts)) / 86400) AS days_since
         FROM (
@@ -199,19 +339,22 @@ CUSTOMER_SQL = f"""
     )
     SELECT customer_unique_id, m.monetary_total, s.customer_sector, p.installment_preference,
            CASE
-               WHEN l.delivered_ts IS NULL THEN 'wait'
-               WHEN l.has_problem AND l.days_since <= 60 THEN 'needs_care'
-               WHEN l.days_since < 14 THEN 'wait'
-               WHEN l.days_since <= 60 THEN 'ready_to_reoffer'
+               WHEN lo.delivered_ts IS NULL THEN 'wait'
+               WHEN lo.has_problem AND lo.days_since <= 60 THEN 'needs_care'
+               WHEN lo.days_since < 14 THEN 'wait'
+               WHEN lo.days_since <= 60 THEN 'ready_to_reoffer'
                ELSE 'dormant'
            END AS customer_status,
            CAST(c.monthly AS DECIMAL(12, 2)) AS last_monthly_payment,
-           CAST(l.days_since AS INT) AS days_since_delivery
+           CASE WHEN lo.delivered_ts IS NOT NULL THEN CAST(lo.days_since AS INT) END
+               AS days_since_delivery,
+           CASE WHEN lo.primary_payment_type = 'credit_card' AND lo.max_installments >= 1
+                THEN CAST(lo.max_installments AS INT) END AS last_installments
     FROM money m
     JOIN sector s USING (customer_unique_id)
     JOIN pay p USING (customer_unique_id)
-    JOIN last_order l USING (customer_unique_id)
-    LEFT JOIN card c ON c.order_id = l.order_id
+    JOIN last_order lo USING (customer_unique_id)
+    LEFT JOIN card c ON c.order_id = lo.order_id
 """
 
 ORDER_SQL = """
@@ -241,7 +384,19 @@ ORDER_SQL = """
            CASE WHEN NOT o.has_timestamp_anomaly
                 THEN datediff(CAST(o.order_estimated_ts AS DATE), CAST(o.carrier_ts AS DATE))
            END AS days_to_promise_at_handover,
-           CAST(COALESCE(r.rate, a.rate) AS DECIMAL(5, 4)) AS region_late_rate_prior
+           CAST(COALESCE(r.rate, a.rate) AS DECIMAL(5, 4)) AS region_late_rate_prior,
+           o.customer_unique_id,
+           o.customer_state,
+           o.order_purchase_ts,
+           CASE WHEN o.delivered_ts IS NOT NULL THEN 'delivered'
+                WHEN o.carrier_ts IS NOT NULL THEN 'in_transit'
+                ELSE 'awaiting_handover' END AS delivery_state,
+           CASE WHEN o.delivered_ts IS NOT NULL
+                THEN CAST(
+                    FLOOR((unix_timestamp({t0}) - 1 - unix_timestamp(o.delivered_ts)) / 86400)
+                    AS INT
+                )
+           END AS days_since_delivery
     FROM g_orders o
     LEFT JOIN overall a ON a.m = date_trunc('MONTH', o.order_purchase_ts)
     LEFT JOIN risk r ON r.m = a.m AND r.customer_state = o.customer_state
@@ -263,8 +418,29 @@ PRODUCT_SQL = """
     WITH po AS (SELECT DISTINCT order_id, product_id, order_purchase_ts AS ts FROM g_items),
     co AS (SELECT DISTINCT order_id, cat, order_purchase_ts AS ts FROM g_items),
     prod AS (
-        SELECT product_id, MAX(cat) AS cat
-        FROM g_items GROUP BY product_id
+        SELECT product_id, cat, {sector_sql} AS sector, median_price
+        FROM (
+            SELECT product_id,
+                   MAX(cat) AS cat,
+                   COALESCE(
+                       CAST(ROUND(percentile(CAST(price AS DOUBLE), 0.5), 2) AS DECIMAL(12, 2)),
+                       CAST(0 AS DECIMAL(12, 2))
+                   ) AS median_price
+            FROM g_items GROUP BY product_id
+        )
+    ),
+    main_seller AS (
+        SELECT product_id,
+               max_by(seller_id, struct(n_orders, last_ts, seller_id)) AS main_seller_id
+        FROM (
+            SELECT product_id, seller_id,
+                   COUNT(DISTINCT order_id) AS n_orders,
+                   MAX(order_purchase_ts) AS last_ts
+            FROM g_items
+            WHERE seller_id IS NOT NULL
+            GROUP BY product_id, seller_id
+        )
+        GROUP BY product_id
     ),
     cnt AS (
         SELECT product_id,
@@ -368,9 +544,13 @@ PRODUCT_SQL = """
                 WHEN g.ratio IS NOT NULL THEN 'stable' END AS category_growth,
            s.events AS category_season,
            e.n_bad AS product_early_bad_reviews,
-           COALESCE(p.cat, 'unknown') AS category
+           COALESCE(p.cat, 'unknown') AS category,
+           p.sector,
+           p.median_price,
+           ms.main_seller_id
     FROM cnt c
     JOIN prod p USING (product_id)
+    LEFT JOIN main_seller ms USING (product_id)
     LEFT JOIN top5 t USING (product_id)
     LEFT JOIN cat_growth g ON g.cat = p.cat
     LEFT JOIN season s ON s.cat = p.cat
@@ -400,7 +580,8 @@ SELLER_SQL = """
            CAST(b.bad_rate AS DECIMAL(5, 4)) AS seller_prior_bad_rate,
            CAST(FLOOR((unix_timestamp({t0}) - 1 - unix_timestamp(c.first_ts)) / 86400) AS INT)
                AS seller_age_days,
-           c.first_ts < TIMESTAMP '2017-02-01' AS is_first_order_left_censored
+           c.first_ts < TIMESTAMP '2017-02-01' AS is_first_order_left_censored,
+           CAST(c.n30 AS INT) AS orders_30d
     FROM cnt c LEFT JOIN bad b USING (seller_id)
 """
 
@@ -410,6 +591,52 @@ SIGNAL_SQL = {
     "product_signals": PRODUCT_SQL,
     "seller_signals": SELLER_SQL,
 }
+
+
+def _dq_record(
+    rule_name: str,
+    target_table: str,
+    severity: str,
+    passed: bool,
+    failed_row_count: int,
+    details: str,
+) -> dict[str, object]:
+    return {
+        "rule_name": rule_name,
+        "target_table": target_table,
+        "severity": severity,
+        "passed": bool(passed),
+        "failed_row_count": int(failed_row_count),
+        "details": details,
+    }
+
+
+def _enum_violation_expr(column: str, valid_values: tuple[str, ...], nullable: bool) -> str:
+    quoted = ", ".join(f"'{val}'" for val in valid_values)
+    if nullable:
+        return f"({column} IS NOT NULL AND {column} NOT IN ({quoted}))"
+    return f"({column} IS NULL OR {column} NOT IN ({quoted}))"
+
+
+def _layer_uri(
+    layer: str,
+    table: str,
+    dataset_version: str,
+    cfg: Settings,
+    base_uri: str | None = None,
+) -> str:
+    if base_uri:
+        return f"{base_uri.rstrip('/')}/{table}"
+    return cfg.lake_uri(layer, table, dataset_version)
+
+
+def _raise_if_p0_failed(checks: list[dict[str, object]]) -> None:
+    failed_p0 = [chk for chk in checks if chk["severity"] == "P0" and not chk["passed"]]
+    if failed_p0:
+        summary = "; ".join(
+            f"{chk['target_table']}.{chk['rule_name']} ({chk['details']})" for chk in failed_p0
+        )
+        raise ValueError(f"Gold P0 DQ check(s) failed: {summary}")
 
 
 def build_gold_signals(
@@ -425,36 +652,287 @@ def build_gold_signals(
         "window_start": WINDOW_START,
         "events": events,
         "min_history": MIN_LATE_HISTORY,
+        "sector_sql": SECTOR_SQL,
     }
     for name in SILVER_INPUTS:
         silver[name].createOrReplaceTempView(name)
-    for view, sql in BASE_VIEWS:
-        spark.sql(sql.format(**params)).createOrReplaceTempView(view)
+    for view, view_sql in BASE_VIEWS:
+        spark.sql(view_sql.format(**params)).createOrReplaceTempView(view)
 
     return {
         table: spark.sql(
-            f"SELECT DATE '{cutoff}' AS as_of_date, s.* FROM ({sql.format(**params)}) s"
+            f"SELECT DATE '{cutoff}' AS as_of_date, s.* FROM ({sig_sql.format(**params)}) s"
         )
-        for table, sql in SIGNAL_SQL.items()
+        for table, sig_sql in SIGNAL_SQL.items()
     }
 
 
-def check_gold_signals(spark: SparkSession, tables: dict[str, DataFrame]) -> dict[str, int]:
-    """Kiểm tra khoá không trùng và tổng tiền khớp Silver; trả về số dòng từng bảng."""
+def evaluate_gold_dq(
+    spark: SparkSession,
+    tables: dict[str, DataFrame],
+) -> tuple[dict[str, int], list[dict[str, object]]]:
+    """Chạy bộ kiểm tra DQ P0/P1 cho 4 bảng Gold; trả về `(row_counts, checks)`."""
     counts: dict[str, int] = {}
-    for table, (key, _) in GOLD_TABLES.items():
-        row = tables[table].selectExpr("COUNT(*) AS n", f"COUNT(DISTINCT {key}) AS k").first()
-        if row["n"] != row["k"]:
-            raise ValueError(f"{table}: {row['n'] - row['k']} dòng trùng khoá {key}")
-        counts[table] = row["n"]
+    checks: list[dict[str, object]] = []
+    unknown_counts: dict[str, int] = {}
 
-    gold = tables["customer_signals"].selectExpr("COALESCE(SUM(monetary_total), 0)").first()[0]
-    silver = spark.sql(
-        "SELECT COALESCE(SUM(items_price_total), 0) FROM g_orders WHERE delivered_ts IS NOT NULL"
-    ).first()[0]
-    if gold != silver:
-        raise ValueError(f"monetary_total lệch Silver: gold={gold}, silver={silver}")
+    for table, (key, _) in GOLD_TABLES.items():
+        target = f"gold.{table}"
+        enum_specs = _ENUM_SPECS[table]
+        range_exprs = _RANGE_VIOLATION_SPECS[table]
+
+        exprs = [
+            "COUNT(*) AS n",
+            f"COALESCE(SUM(CASE WHEN as_of_date IS NULL OR {key} IS NULL THEN 1 ELSE 0 END), 0)"
+            " AS null_pk",
+            f"COUNT({key}) - COUNT(DISTINCT {key}) AS dup_pk",
+        ]
+        if enum_specs:
+            enum_cond = " OR ".join(
+                _enum_violation_expr(col, vals, nullable) for col, vals, nullable in enum_specs
+            )
+            exprs.append(f"COALESCE(SUM(CASE WHEN {enum_cond} THEN 1 ELSE 0 END), 0) AS bad_enum")
+        range_cond = " OR ".join(f"({cond})" for cond in range_exprs)
+        exprs.append(f"COALESCE(SUM(CASE WHEN {range_cond} THEN 1 ELSE 0 END), 0) AS bad_range")
+
+        if table == "customer_signals":
+            exprs.append(
+                "COALESCE(SUM(CASE WHEN customer_sector = 'unknown' THEN 1 ELSE 0 END), 0)"
+                " AS unknown_cnt"
+            )
+        elif table == "product_signals":
+            exprs.append(
+                "COALESCE(SUM(CASE WHEN category = 'unknown' THEN 1 ELSE 0 END), 0) AS unknown_cnt"
+            )
+
+        row = tables[table].selectExpr(*exprs).first()
+        n = int(row["n"] or 0)
+        null_pk = int(row["null_pk"] or 0)
+        dup_pk = int(row["dup_pk"] or 0)
+        bad_range = int(row["bad_range"] or 0)
+        counts[table] = n
+
+        checks.append(
+            _dq_record(
+                "non_empty_table",
+                target,
+                "P0",
+                n > 0,
+                0 if n > 0 else 1,
+                f"Table has {n} row(s).",
+            )
+        )
+        checks.append(
+            _dq_record(
+                "null_primary_key",
+                target,
+                "P0",
+                null_pk == 0,
+                null_pk,
+                f"Found {null_pk} row(s) with NULL (as_of_date, {key}).",
+            )
+        )
+        checks.append(
+            _dq_record(
+                "pk_unique",
+                target,
+                "P0",
+                dup_pk == 0,
+                dup_pk,
+                f"Found {dup_pk} duplicate non-null {key} row(s).",
+            )
+        )
+        if enum_specs:
+            bad_enum = int(row["bad_enum"] or 0)
+            enum_cols = ", ".join(col for col, _, _ in enum_specs)
+            checks.append(
+                _dq_record(
+                    "enum_domain_valid",
+                    target,
+                    "P0",
+                    bad_enum == 0,
+                    bad_enum,
+                    f"Found {bad_enum} row(s) violating enum domain on [{enum_cols}].",
+                )
+            )
+        checks.append(
+            _dq_record(
+                "value_range_valid",
+                target,
+                "P0",
+                bad_range == 0,
+                bad_range,
+                f"Found {bad_range} row(s) violating NOT NULL or numeric CHECK bounds.",
+            )
+        )
+
+        if table in {"customer_signals", "product_signals"}:
+            unknown_counts[table] = int(row["unknown_cnt"] or 0)
+
+    # P0 kiểm tra chéo bảng.
+    gold_money = Decimal(
+        str(tables["customer_signals"].selectExpr("COALESCE(SUM(monetary_total), 0)").first()[0])
+    )
+    silver_money = Decimal(
+        str(
+            spark.sql(
+                "SELECT COALESCE(SUM(items_price_total), 0) "
+                "FROM g_orders WHERE delivered_ts IS NOT NULL"
+            ).first()[0]
+        )
+    )
+    money_diff = gold_money - silver_money
+    checks.append(
+        _dq_record(
+            "monetary_reconcile_silver",
+            "gold.customer_signals",
+            "P0",
+            gold_money == silver_money,
+            0 if gold_money == silver_money else 1,
+            f"gold={gold_money}, silver={silver_money}, diff={money_diff}.",
+        )
+    )
+
+    missing_customers = (
+        tables["order_signals"]
+        .select("customer_unique_id")
+        .join(
+            tables["customer_signals"].select("customer_unique_id"),
+            on="customer_unique_id",
+            how="left_anti",
+        )
+        .count()
+    )
+    checks.append(
+        _dq_record(
+            "orders_customer_fk_coverage",
+            "gold.order_signals",
+            "P0",
+            missing_customers == 0,
+            missing_customers,
+            (f"Found {missing_customers} order(s) missing customer_unique_id in customer_signals."),
+        )
+    )
+
+    missing_sellers = (
+        tables["product_signals"]
+        .select("main_seller_id")
+        .join(
+            tables["seller_signals"].selectExpr("seller_id AS main_seller_id"),
+            on="main_seller_id",
+            how="left_anti",
+        )
+        .count()
+    )
+    checks.append(
+        _dq_record(
+            "products_main_seller_fk_coverage",
+            "gold.product_signals",
+            "P0",
+            missing_sellers == 0,
+            missing_sellers,
+            (
+                f"Found {missing_sellers} product(s) with NULL or missing main_seller_id "
+                "in seller_signals."
+            ),
+        )
+    )
+
+    # P1 cảnh báo thông tin (không làm fail pipeline).
+    cust_n = counts["customer_signals"]
+    unknown_cust = unknown_counts["customer_signals"]
+    cust_share = (unknown_cust / cust_n) if cust_n else 0.0
+    checks.append(
+        _dq_record(
+            "unknown_sector_share",
+            "gold.customer_signals",
+            "P1",
+            True,
+            unknown_cust,
+            (
+                f"{unknown_cust}/{cust_n} ({cust_share:.2%}) customer(s) "
+                "have customer_sector='unknown'."
+            ),
+        )
+    )
+
+    prod_n = counts["product_signals"]
+    unknown_prod = unknown_counts["product_signals"]
+    prod_share = (unknown_prod / prod_n) if prod_n else 0.0
+    checks.append(
+        _dq_record(
+            "unknown_category_share",
+            "gold.product_signals",
+            "P1",
+            True,
+            unknown_prod,
+            f"{unknown_prod}/{prod_n} ({prod_share:.2%}) product(s) have category='unknown'.",
+        )
+    )
+
+    return counts, checks
+
+
+def check_gold_signals(spark: SparkSession, tables: dict[str, DataFrame]) -> dict[str, int]:
+    """Kiểm tra DQ P0 cho 4 bảng Gold; raise ValueError nếu có check P0 fail."""
+    counts, checks = evaluate_gold_dq(spark, tables)
+    _raise_if_p0_failed(checks)
     return counts
+
+
+def load_gold_to_postgres(
+    tables: Mapping[str, DataFrame],
+    as_of_date: str,
+    settings: Settings | None = None,
+    jdbc_writer: Any = None,
+) -> dict[str, int]:
+    """Ghi 4 bảng Gold qua `staging.*` rồi thay thế nguyên tử snapshot `as_of_date` trong PostgreSQL."""
+    cfg = settings or get_settings()
+    cutoff = date.fromisoformat(as_of_date)
+    writer = jdbc_writer if jdbc_writer is not None else write_pg
+
+    missing = [table for table in GOLD_TABLE_COLUMNS if table not in tables]
+    if missing:
+        raise ValueError(f"Missing Gold DataFrame(s) for PostgreSQL load: {', '.join(missing)}")
+
+    # Bước 1: ghi dữ liệu staging bằng JDBC (chưa đụng tới bảng serving `gold.*`).
+    for table, cols in GOLD_TABLE_COLUMNS.items():
+        writer(
+            tables[table].select(*cols),
+            f"staging.{table}",
+            mode="overwrite",
+            truncate=False,
+            settings=cfg,
+        )
+
+    # Bước 2: hoán đổi cả 4 bảng trong 1 transaction duy nhất; lỗi bất kỳ sẽ rollback toàn bộ.
+    loaded_counts: dict[str, int] = {}
+    with get_connection(cfg) as conn:
+        with conn.cursor() as cur:
+            for table, cols in GOLD_TABLE_COLUMNS.items():
+                cur.execute(
+                    sql.SQL("DELETE FROM gold.{} WHERE as_of_date = %s").format(
+                        sql.Identifier(table)
+                    ),
+                    (cutoff,),
+                )
+                cols_sql = sql.SQL(", ").join(sql.Identifier(col) for col in cols)
+                cur.execute(
+                    sql.SQL("INSERT INTO gold.{} ({}) SELECT {} FROM staging.{}").format(
+                        sql.Identifier(table),
+                        cols_sql,
+                        cols_sql,
+                        sql.Identifier(table),
+                    )
+                )
+                loaded_counts[table] = (
+                    int(cur.rowcount) if cur.rowcount is not None and cur.rowcount >= 0 else 0
+                )
+                cur.execute(
+                    sql.SQL("DROP TABLE IF EXISTS staging.{}").format(sql.Identifier(table))
+                )
+        conn.commit()
+    return loaded_counts
 
 
 def run_gold_signals(
@@ -462,33 +940,167 @@ def run_gold_signals(
     dataset_version: str | None = None,
     as_of_date: str | None = None,
     settings: Settings | None = None,
+    load_pg: bool = True,
+    log_dq: bool = True,
+    run_id: str | None = None,
+    silver_base_uri: str | None = None,
+    gold_base_uri: str | None = None,
 ) -> dict[str, int]:
-    """Đọc Silver, tính 15 signal, kiểm tra rồi ghi `gold/<version>/<bảng>/as_of=<ngày mốc>`."""
+    """Đọc Silver, tính 15 signal, chạy DQ, ghi MinIO Parquet và (tuỳ chọn) nạp PostgreSQL."""
     cfg = settings or get_settings()
-    cutoff = as_of_date or cfg.as_of_date
-    silver = {
-        name: spark.read.parquet(cfg.lake_uri("silver", name, dataset_version))
-        for name in SILVER_INPUTS
-    }
-    tables = {k: df.cache() for k, df in build_gold_signals(spark, silver, cutoff).items()}
-    counts = check_gold_signals(spark, tables)
-    for table, df in tables.items():
-        uri = f"{cfg.lake_uri('gold', table, dataset_version)}/as_of={cutoff}"
-        df.coalesce(1).write.mode("overwrite").parquet(uri)
-        logger.info("[Gold] %s rows=%d uri=%s", table, counts[table], uri)
+    cutoff = date.fromisoformat(as_of_date or cfg.as_of_date).isoformat()
+    ver = dataset_version or cfg.dataset_version
+    resolved_run_id = run_id or generate_run_id("gold")
+    started_at = time.monotonic()
+
+    tables: dict[str, DataFrame] = {}
+    counts: dict[str, int] = {}
+    pg_counts: dict[str, int] = {}
+    dq_checks: list[dict[str, object]] = []
+    dq_run_started = False
+
+    if log_dq:
+        start_pipeline_run(
+            run_id=resolved_run_id,
+            dataset_version=ver,
+            ingest_mode="gold_batch",
+            as_of_date=cutoff,
+            settings=cfg,
+        )
+        dq_run_started = True
+
+    try:
+        silver = {
+            name: spark.read.parquet(_layer_uri("silver", name, ver, cfg, silver_base_uri))
+            for name in SILVER_INPUTS
+        }
+        tables = {
+            name: df.cache() for name, df in build_gold_signals(spark, silver, cutoff).items()
+        }
+        counts, dq_checks = evaluate_gold_dq(spark, tables)
+        _raise_if_p0_failed(dq_checks)
+
+        for table, df in tables.items():
+            uri = f"{_layer_uri('gold', table, ver, cfg, gold_base_uri)}/as_of={cutoff}"
+            df.select(*GOLD_TABLE_COLUMNS[table]).coalesce(1).write.mode("overwrite").parquet(uri)
+            logger.info("[Gold] %s rows=%d uri=%s", table, counts[table], uri)
+
+        if load_pg:
+            pg_counts = load_gold_to_postgres(tables, cutoff, settings=cfg)
+
+        elapsed_s = time.monotonic() - started_at
+        if dq_run_started:
+            complete_pipeline_run(
+                run_id=resolved_run_id,
+                status="SUCCESS",
+                checks=dq_checks,
+                orders_count=counts.get("order_signals"),
+                customers_count=counts.get("customer_signals"),
+                notes=(
+                    f"Gold completed in {elapsed_s:.2f}s "
+                    f"(as_of={cutoff}, load_pg={load_pg}, {len(dq_checks)} DQ checks logged)."
+                ),
+                settings=cfg,
+            )
+            dq_run_started = False
+
+        summary_rows = []
+        for table in GOLD_TABLE_COLUMNS:
+            table_p0 = [
+                chk
+                for chk in dq_checks
+                if chk["target_table"] == f"gold.{table}" and chk["severity"] == "P0"
+            ]
+            p0_failed = sum(1 for chk in table_p0 if not chk["passed"])
+            p0_status = f"{len(table_p0) - p0_failed}/{len(table_p0)} PASS"
+            pg_val = f"{pg_counts[table]:,}" if load_pg else "skipped"
+            summary_rows.append([table, f"{counts[table]:,}", pg_val, p0_status])
+        logger.info(
+            "\n%s",
+            format_summary_table(
+                title=(
+                    f"[Gold] Run Summary | run_id={resolved_run_id} | version={ver} "
+                    f"| as_of={cutoff} | elapsed={elapsed_s:.2f}s"
+                ),
+                headers=("Table", "Rows", "PG Loaded", "DQ P0"),
+                rows=summary_rows,
+                right_align={1, 2},
+            ),
+        )
+    except Exception as exc:
+        elapsed_s = time.monotonic() - started_at
+        if dq_run_started:
+            note = (
+                f"Gold failed after {elapsed_s:.2f}s (as_of={cutoff}): {type(exc).__name__}: {exc}"
+            )[:2000]
+            try:
+                complete_pipeline_run(
+                    run_id=resolved_run_id,
+                    status="FAILED",
+                    checks=dq_checks,
+                    orders_count=counts.get("order_signals"),
+                    customers_count=counts.get("customer_signals"),
+                    notes=note,
+                    settings=cfg,
+                )
+            except Exception as db_exc:
+                logger.warning(
+                    "[Gold] run_id=%s failed to record FAILED DQ status in PostgreSQL: %s",
+                    resolved_run_id,
+                    db_exc,
+                )
+        raise
+    finally:
+        for df in tables.values():
+            df.unpersist()
+
     return counts
 
 
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Tính 15 signal M2 từ Silver, ghi lên MinIO.")
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Tính 15 signal M2 từ Silver, ghi Parquet lên MinIO và nạp PostgreSQL."
+    )
     parser.add_argument("--dataset-version", default=None)
     parser.add_argument("--as-of-date", default=None, help="Ngày mốc, mặc định AS_OF_DATE.")
-    args = parser.parse_args(argv)
+    parser.add_argument(
+        "--skip-pg-load",
+        action="store_true",
+        help="Chỉ ghi Parquet lên MinIO, bỏ qua nạp PostgreSQL gold.*.",
+    )
+    parser.add_argument(
+        "--skip-dq-log",
+        action="store_true",
+        help="Bỏ qua ghi log DQ vào PostgreSQL dq.*.",
+    )
+    parser.add_argument(
+        "--skip-migrate",
+        action="store_true",
+        help="Bỏ qua chạy yoyo PostgreSQL migrations.",
+    )
+    return parser.parse_args(argv)
 
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
     configure_logging()
-    spark = get_spark("gold-signals")
+    cfg = get_settings()
+    if (not args.skip_pg_load or not args.skip_dq_log) and not args.skip_migrate:
+        applied = apply_migrations(settings=cfg)
+        if applied:
+            logger.info("[yoyo] Applied migrations: %s", ", ".join(applied))
+        else:
+            logger.info("[yoyo] PostgreSQL migrations already up to date.")
+    spark = get_spark("gold-signals", settings=cfg)
     try:
-        run_gold_signals(spark, args.dataset_version, args.as_of_date)
+        run_gold_signals(
+            spark,
+            dataset_version=args.dataset_version,
+            as_of_date=args.as_of_date,
+            settings=cfg,
+            load_pg=not args.skip_pg_load,
+            log_dq=not args.skip_dq_log,
+        )
     finally:
         spark.stop()
 
