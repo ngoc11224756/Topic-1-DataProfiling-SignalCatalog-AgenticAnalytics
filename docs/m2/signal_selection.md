@@ -1,7 +1,5 @@
 # Cách chọn signal
 
-Cập nhật: 29/12/2026.
-
 Olist là sàn bán hàng online ở Brazil. Nhóm phân tích gần 100 nghìn đơn, từ 01/2017 đến 08/2018, để tìm các **signal**: những chỉ số giúp Sales, Marketing và DA quyết định nên làm gì.
 
 Quá trình chọn gồm ba bước:
