@@ -76,6 +76,7 @@ services:
       - ../src:/app/src
       - ../tests:/app/tests
       - ../migrations:/app/migrations
+      - ../docs:/app/docs:ro
       - ../yoyo.ini:/app/yoyo.ini
       - ../data:/app/data
       - ../sample_data:/app/sample_data
