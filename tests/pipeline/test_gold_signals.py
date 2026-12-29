@@ -363,3 +363,100 @@ def test_evaluate_gold_dq_expected_checks(spark: Any) -> None:
     ):
         assert by_pair[(target, rule)]["severity"] == "P1"
         assert by_pair[(target, rule)]["passed"] is True
+
+
+def test_region_late_risk_across_empty_gap_month(
+    spark: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("src.pipeline.gold_signals.MIN_LATE_HISTORY", 2)
+    # Month 1 (2018-06): AL has 5 late deliveries, SP has 5 on-time deliveries.
+    month1 = [
+        {
+            "id": f"{st}_m1_{k}",
+            "cust": f"{st}_m1_{k}",
+            "ago": 80,
+            "delivered": 70,
+            "state": st,
+            "late": st == "AL",
+        }
+        for st in ("AL", "SP")
+        for k in range(5)
+    ]
+    # Month 2 (2018-07): zero deliveries anywhere (gap month), one undelivered order in AL.
+    month2 = [{"id": "al_m2", "cust": "al_m2", "ago": 45, "state": "AL"}]
+    # Month 3 (2018-08): new orders in AL and SP after the empty delivery gap month.
+    month3 = [
+        {"id": "al_m3", "cust": "al_m3", "ago": 5, "state": "AL"},
+        {"id": "sp_m3", "cust": "sp_m3", "ago": 5, "state": "SP"},
+    ]
+
+    got, _ = _build(spark, month1 + month2 + month3)
+    orders = got["order_signals"]
+
+    # Overall prior rate = 5/10 = 0.5; EB(m=20): AL = (5 + 10) / 25 = 0.6, SP = (0 + 10) / 25 = 0.4.
+    assert orders["AL_m1_0"]["region_late_risk"] is None
+    assert orders["AL_m1_0"]["region_late_rate_prior"] is None
+    assert orders["al_m2"]["region_late_risk"] == "high_risk"
+    assert orders["al_m2"]["region_late_rate_prior"] == Decimal("0.6000")
+    assert orders["al_m3"]["region_late_risk"] == "high_risk"
+    assert orders["al_m3"]["region_late_rate_prior"] == Decimal("0.6000")
+    assert orders["sp_m3"]["region_late_risk"] == "low_risk"
+    assert orders["sp_m3"]["region_late_rate_prior"] == Decimal("0.4000")
+
+
+def test_monetary_reconcile_silver_detects_items_price_drift(spark: Any) -> None:
+    bought = END - timedelta(days=30)
+    silver = {
+        "orders": spark.createDataFrame(
+            [
+                (
+                    "o1",
+                    "c1",
+                    "SP",
+                    "delivered",
+                    bought,
+                    bought + timedelta(days=1),
+                    bought + timedelta(days=2),
+                    bought + timedelta(days=5),
+                    1,
+                    1,
+                    Decimal("120.00"),
+                    1,
+                    "credit_card",
+                    False,
+                    -3,
+                )
+            ],
+            ORDER_SCHEMA,
+        ),
+        "order_items": spark.createDataFrame(
+            [("o1", 1, "p1", "s1", Decimal("100.00"))],
+            "order_id string, order_item_id int, product_id string, seller_id string, "
+            "price decimal(12,2)",
+        ),
+        "order_payments": spark.createDataFrame(
+            [("o1", "credit_card", 1, Decimal("100.00"))],
+            "order_id string, payment_type string, payment_installments int, "
+            "payment_value decimal(12,2)",
+        ),
+        "order_reviews": spark.createDataFrame(
+            [],
+            "review_id string, order_id string, review_score int, review_answer_ts timestamp, "
+            "has_review_before_purchase boolean",
+        ),
+        "products": spark.createDataFrame(
+            [("p1", "toys")], "product_id string, product_category_name_en string"
+        ),
+    }
+
+    tables = build_gold_signals(spark, silver, "2018-08-31")
+    _, checks = evaluate_gold_dq(spark, tables)
+    reconcile = next(chk for chk in checks if chk["rule_name"] == "monetary_reconcile_silver")
+    assert reconcile["severity"] == "P0"
+    assert reconcile["passed"] is False
+    assert reconcile["failed_row_count"] == 1
+    assert "gold=120.00" in str(reconcile["details"])
+    assert "silver=100.00" in str(reconcile["details"])
+
+    with pytest.raises(ValueError, match="monetary_reconcile_silver"):
+        check_gold_signals(spark, tables)

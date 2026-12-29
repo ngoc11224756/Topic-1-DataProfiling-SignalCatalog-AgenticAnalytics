@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+import time
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import psycopg
 from psycopg import sql
@@ -15,11 +16,45 @@ from src.common.config import Settings, get_settings
 from src.common.logging_utils import configure_logging, get_logger
 
 logger = get_logger(__name__)
+T = TypeVar("T")
+_RETRYABLE_PG_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
 
 
-def get_connection(settings: Settings | None = None) -> psycopg.Connection[Any]:
+def get_connection(
+    settings: Settings | None = None,
+    connect_timeout: int = 10,
+) -> psycopg.Connection[Any]:
     cfg = settings or get_settings()
-    return psycopg.connect(cfg.psycopg_dsn)
+    return psycopg.connect(cfg.psycopg_dsn, connect_timeout=connect_timeout)
+
+
+def run_with_pg_retry(
+    fn: Callable[[], T],
+    *,
+    max_attempts: int = 3,
+    base_delay_s: float = 0.5,
+) -> T:
+    """Run a PostgreSQL operation with exponential backoff on transient connection errors."""
+    if max_attempts < 1:
+        raise ValueError(f"max_attempts must be >= 1, got {max_attempts}")
+    attempt = 1
+    while True:
+        try:
+            return fn()
+        except _RETRYABLE_PG_ERRORS as exc:
+            if attempt >= max_attempts:
+                raise
+            delay = base_delay_s * (2 ** (attempt - 1))
+            logger.warning(
+                "[Postgres] Transient error on attempt %d/%d (%s: %s); retrying in %.2fs.",
+                attempt,
+                max_attempts,
+                type(exc).__name__,
+                exc,
+                delay,
+            )
+            time.sleep(delay)
+            attempt += 1
 
 
 def yoyo_database_url(settings: Settings | None = None) -> str:
@@ -34,6 +69,11 @@ def sync_agent_reader_password(settings: Settings | None = None) -> None:
     """Set the read-only role password from `.env` (never stored in SQL migrations)."""
     cfg = settings or get_settings()
     if not cfg.postgres_agent_password:
+        logger.warning(
+            "[Postgres] POSTGRES_AGENT_PASSWORD is empty; role '%s' has no password "
+            "configured and cannot authenticate over TCP.",
+            cfg.postgres_agent_user,
+        )
         return
     with get_connection(cfg) as conn:
         with conn.cursor() as cur:
@@ -75,17 +115,21 @@ def start_pipeline_run(
     settings: Settings | None = None,
 ) -> None:
     cfg = settings or get_settings()
-    with get_connection(cfg) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO dq.pipeline_runs (
-                    run_id, dataset_version, ingest_mode, as_of_date, status
-                ) VALUES (%s, %s, %s, %s, 'RUNNING');
-                """,
-                (run_id, dataset_version, ingest_mode, as_of_date),
-            )
-        conn.commit()
+
+    def _op() -> None:
+        with get_connection(cfg) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO dq.pipeline_runs (
+                        run_id, dataset_version, ingest_mode, as_of_date, status
+                    ) VALUES (%s, %s, %s, %s, 'RUNNING');
+                    """,
+                    (run_id, dataset_version, ingest_mode, as_of_date),
+                )
+            conn.commit()
+
+    run_with_pg_retry(_op)
 
 
 def finish_pipeline_run(
@@ -168,11 +212,15 @@ def log_dq_checks_batch(
     if not rows:
         return 0
     cfg = settings or get_settings()
-    with get_connection(cfg) as conn:
-        with conn.cursor() as cur:
-            cur.executemany(_INSERT_DQ_CHECK_SQL, rows)
-        conn.commit()
-    return len(rows)
+
+    def _op() -> int:
+        with get_connection(cfg) as conn:
+            with conn.cursor() as cur:
+                cur.executemany(_INSERT_DQ_CHECK_SQL, rows)
+            conn.commit()
+        return len(rows)
+
+    return run_with_pg_retry(_op)
 
 
 def complete_pipeline_run(
@@ -188,24 +236,62 @@ def complete_pipeline_run(
     rows = _dq_check_rows(run_id, checks)
     cfg = settings or get_settings()
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    with get_connection(cfg) as conn:
-        with conn.cursor() as cur:
-            if rows:
-                cur.executemany(_INSERT_DQ_CHECK_SQL, rows)
-            cur.execute(
-                """
-                UPDATE dq.pipeline_runs
-                SET finished_at = %s,
-                    status = %s,
-                    orders_count = %s,
-                    customers_count = %s,
-                    notes = %s
-                WHERE run_id = %s;
-                """,
-                (now_utc, status, orders_count, customers_count, notes, run_id),
-            )
-        conn.commit()
-    return len(rows)
+
+    def _op() -> int:
+        with get_connection(cfg) as conn:
+            with conn.cursor() as cur:
+                if rows:
+                    cur.executemany(_INSERT_DQ_CHECK_SQL, rows)
+                cur.execute(
+                    """
+                    UPDATE dq.pipeline_runs
+                    SET finished_at = %s,
+                        status = %s,
+                        orders_count = %s,
+                        customers_count = %s,
+                        notes = %s
+                    WHERE run_id = %s;
+                    """,
+                    (now_utc, status, orders_count, customers_count, notes, run_id),
+                )
+            conn.commit()
+        return len(rows)
+
+    return run_with_pg_retry(_op)
+
+
+def mark_stale_runs_failed(
+    stale_minutes: int = 180,
+    settings: Settings | None = None,
+) -> int:
+    """Mark RUNNING pipeline runs older than `stale_minutes` as FAILED."""
+    if stale_minutes < 1:
+        raise ValueError(f"stale_minutes must be >= 1, got {stale_minutes}")
+    cfg = settings or get_settings()
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    cutoff = now_utc - timedelta(minutes=stale_minutes)
+    note = f"Marked FAILED by stale-run reaper (running > {stale_minutes} min)."
+
+    def _op() -> int:
+        with get_connection(cfg) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE dq.pipeline_runs
+                    SET finished_at = %s,
+                        status = 'FAILED',
+                        notes = %s
+                    WHERE status = 'RUNNING'
+                      AND started_at < %s;
+                    """,
+                    (now_utc, note, cutoff),
+                )
+                rowcount = cur.rowcount
+                updated = int(rowcount) if rowcount is not None and rowcount >= 0 else 0
+            conn.commit()
+        return updated
+
+    return run_with_pg_retry(_op)
 
 
 def main() -> None:

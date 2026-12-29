@@ -5,8 +5,10 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
+import psycopg
 import pytest
 
 from src.common.config import DEFAULT_SPARK_PACKAGES, get_settings
@@ -366,3 +368,165 @@ def test_db_complete_pipeline_run_and_batch_checks_single_transaction(
     exec_sql, exec_params = events[1][1]  # type: ignore[misc]
     assert "UPDATE dq.pipeline_runs" in exec_sql
     assert exec_params[1:] == ("SUCCESS", 100, 90, "done", "r2")
+
+
+def test_db_get_connection_passes_connect_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.common import db
+
+    _set_required_env(monkeypatch)
+    cfg = get_settings()
+    calls: list[tuple[str, int]] = []
+
+    def _fake_connect(dsn: str, *, connect_timeout: int = 0) -> object:
+        calls.append((dsn, connect_timeout))
+        return object()
+
+    monkeypatch.setattr(db.psycopg, "connect", _fake_connect)
+    db.get_connection(cfg)
+    db.get_connection(cfg, connect_timeout=5)
+    assert calls == [(cfg.psycopg_dsn, 10), (cfg.psycopg_dsn, 5)]
+
+
+def test_db_run_with_pg_retry(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from src.common import db
+
+    sleeps: list[float] = []
+    monkeypatch.setattr(db.time, "sleep", sleeps.append)
+
+    attempts = 0
+
+    def _flaky() -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise psycopg.OperationalError(f"transient #{attempts}")
+        return "recovered"
+
+    with caplog.at_level(logging.WARNING):
+        assert db.run_with_pg_retry(_flaky, max_attempts=3, base_delay_s=0.5) == "recovered"
+    assert attempts == 3
+    assert sleeps == [0.5, 1.0]
+    assert any("retrying" in rec.getMessage() for rec in caplog.records)
+
+    # Non-retryable ValueError must propagate immediately on attempt 1.
+    sleeps.clear()
+    non_retry_attempts = 0
+
+    def _bad_value() -> None:
+        nonlocal non_retry_attempts
+        non_retry_attempts += 1
+        raise ValueError("programming error")
+
+    with pytest.raises(ValueError, match="programming error"):
+        db.run_with_pg_retry(_bad_value, max_attempts=3, base_delay_s=0.5)
+    assert non_retry_attempts == 1
+    assert sleeps == []
+
+    # Exhausting max_attempts re-raises the retryable PostgreSQL error.
+    sleeps.clear()
+    exhaust_attempts = 0
+
+    def _always_down() -> None:
+        nonlocal exhaust_attempts
+        exhaust_attempts += 1
+        raise psycopg.InterfaceError("connection closed")
+
+    with pytest.raises(psycopg.InterfaceError, match="connection closed"):
+        db.run_with_pg_retry(_always_down, max_attempts=3, base_delay_s=0.5)
+    assert exhaust_attempts == 3
+    assert sleeps == [0.5, 1.0]
+
+    with pytest.raises(ValueError, match="max_attempts"):
+        db.run_with_pg_retry(lambda: None, max_attempts=0)
+
+
+def test_db_sync_agent_reader_password_warns_when_empty(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from src.common import db
+
+    _set_required_env(monkeypatch)
+    monkeypatch.setenv("POSTGRES_AGENT_PASSWORD", "")
+    cfg = get_settings()
+
+    def _unexpected_connect(_: object = None) -> object:
+        raise AssertionError("get_connection must not be called when agent password is empty")
+
+    monkeypatch.setattr(db, "get_connection", _unexpected_connect)
+
+    with caplog.at_level(logging.WARNING):
+        db.sync_agent_reader_password(cfg)
+    assert any(
+        "POSTGRES_AGENT_PASSWORD is empty" in rec.getMessage()
+        and cfg.postgres_agent_user in rec.getMessage()
+        for rec in caplog.records
+    )
+
+
+def test_db_mark_stale_runs_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.common import db
+
+    _set_required_env(monkeypatch)
+    cfg = get_settings()
+
+    events: list[tuple[str, object]] = []
+    state = {"rowcount": 3, "connections": 0}
+
+    class _FakeCursor:
+        def __init__(self) -> None:
+            self.rowcount = 0
+
+        def __enter__(self) -> _FakeCursor:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def execute(self, sql_text: str, params: tuple[object, ...]) -> None:
+            events.append(("execute", (sql_text, params)))
+            self.rowcount = state["rowcount"]
+
+    class _FakeConn:
+        def __enter__(self) -> _FakeConn:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def cursor(self) -> _FakeCursor:
+            return _FakeCursor()
+
+        def commit(self) -> None:
+            events.append(("commit", None))
+
+    def _fake_get_connection(_: object = None) -> _FakeConn:
+        state["connections"] += 1
+        return _FakeConn()
+
+    monkeypatch.setattr(db, "get_connection", _fake_get_connection)
+
+    updated = db.mark_stale_runs_failed(stale_minutes=120, settings=cfg)
+    assert updated == 3
+    assert state["connections"] == 1
+    assert [e[0] for e in events] == ["execute", "commit"]
+    upd_sql, upd_params = events[0][1]  # type: ignore[misc]
+    assert "UPDATE dq.pipeline_runs" in upd_sql
+    assert "status = 'FAILED'" in upd_sql
+    assert "WHERE status = 'RUNNING'" in upd_sql
+    assert "AND started_at < %s" in upd_sql
+    finished_at, note, cutoff = upd_params
+    assert note == "Marked FAILED by stale-run reaper (running > 120 min)."
+    assert finished_at - cutoff == timedelta(minutes=120)
+
+    state["rowcount"] = -1
+    assert db.mark_stale_runs_failed(stale_minutes=180, settings=cfg) == 0
+
+    connections_before = state["connections"]
+    for bad_minutes in (0, -10):
+        with pytest.raises(ValueError, match="stale_minutes"):
+            db.mark_stale_runs_failed(stale_minutes=bad_minutes, settings=cfg)
+    assert state["connections"] == connections_before

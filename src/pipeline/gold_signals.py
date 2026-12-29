@@ -11,10 +11,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import re
+import signal
 import time
+import uuid
 from collections.abc import Mapping
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
 from psycopg import sql
@@ -44,6 +47,8 @@ WINDOW_START = "2017-01-01"
 SERVING_DATASET_VERSION = "kaggle_v1"
 MIN_LATE_HISTORY = 500  # số đơn đã giao tối thiểu để tính tỷ lệ trễ chung của sàn
 SILVER_INPUTS = ("orders", "order_items", "order_payments", "order_reviews", "products")
+_STAGING_ADVISORY_LOCK_KEY = "olist_gold_signals_swap"
+_GOLD_GMV_RE = re.compile(r"gold=(-?\d+(?:\.\d+)?)")
 
 # Khoá chính và các signal của từng bảng Gold.
 GOLD_TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -374,11 +379,19 @@ ORDER_SQL = """
     WITH months AS (
         SELECT DISTINCT date_trunc('MONTH', order_purchase_ts) AS m FROM g_orders
     ),
+    monthly_deliv AS (  -- gom theo (tháng giao, bang) trước khi join để tránh O(M*N)
+        SELECT date_trunc('MONTH', delivered_ts) AS dm,
+               customer_state,
+               SUM(CAST(is_late AS INT)) AS n_late,
+               COUNT(*) AS n
+        FROM g_orders
+        WHERE is_late IS NOT NULL
+        GROUP BY date_trunc('MONTH', delivered_ts), customer_state
+    ),
     state_hist AS (  -- mọi đơn đã giao trước tháng đặt hàng
-        SELECT months.m, h.customer_state, SUM(CAST(h.is_late AS INT)) AS n_late, COUNT(*) AS n
-        FROM months JOIN g_orders h ON h.delivered_ts < months.m
-        WHERE h.is_late IS NOT NULL
-        GROUP BY months.m, h.customer_state
+        SELECT months.m, d.customer_state, SUM(d.n_late) AS n_late, SUM(d.n) AS n
+        FROM months JOIN monthly_deliv d ON d.dm < months.m
+        GROUP BY months.m, d.customer_state
     ),
     overall AS (
         SELECT m, SUM(n_late) / SUM(n) AS rate FROM state_hist
@@ -653,10 +666,35 @@ def _raise_if_p0_failed(checks: list[dict[str, object]]) -> None:
         raise ValueError(f"Gold P0 DQ check(s) failed: {summary}")
 
 
-def build_gold_signals(
-    spark: SparkSession, silver: dict[str, DataFrame], as_of_date: str
-) -> dict[str, DataFrame]:
-    """Tính 4 bảng signal từ các bảng Silver, chỉ dùng dữ liệu đến hết `as_of_date`."""
+def _staging_suffix(run_id: str | None) -> str:
+    if run_id:
+        cleaned = re.sub(r"[^a-zA-Z0-9]", "_", run_id).strip("_")
+        trimmed = cleaned[-16:].strip("_").lower()
+        if trimmed:
+            return trimmed
+    return uuid.uuid4().hex[:8]
+
+
+def _extract_gmv_from_dq_checks(checks: list[dict[str, object]]) -> Decimal | None:
+    for chk in checks:
+        if chk.get("rule_name") == "monetary_reconcile_silver":
+            match = _GOLD_GMV_RE.search(str(chk.get("details", "")))
+            if match:
+                try:
+                    return Decimal(match.group(1))
+                except InvalidOperation:
+                    return None
+    return None
+
+
+def _build_gold_signals_with_base(
+    spark: SparkSession,
+    silver: dict[str, DataFrame],
+    as_of_date: str,
+    *,
+    cache_base: bool = False,
+) -> tuple[dict[str, DataFrame], list[DataFrame]]:
+    """Tính 4 bảng signal từ các bảng Silver; tuỳ chọn cache các base view dùng chung."""
     cutoff = date.fromisoformat(as_of_date)
     events = " UNION ALL ".join(
         f"SELECT '{name}' AS event, TIMESTAMP '{day}' AS day" for name, day in SEASON_EVENTS
@@ -670,15 +708,35 @@ def build_gold_signals(
     }
     for name in SILVER_INPUTS:
         silver[name].createOrReplaceTempView(name)
-    for view, view_sql in BASE_VIEWS:
-        spark.sql(view_sql.format(**params)).createOrReplaceTempView(view)
 
-    return {
-        table: spark.sql(
-            f"SELECT DATE '{cutoff}' AS as_of_date, s.* FROM ({sig_sql.format(**params)}) s"
-        )
-        for table, sig_sql in SIGNAL_SQL.items()
-    }
+    base_dfs: list[DataFrame] = []
+    try:
+        for view, view_sql in BASE_VIEWS:
+            base_df = spark.sql(view_sql.format(**params))
+            if cache_base:
+                base_df = base_df.cache()
+                base_dfs.append(base_df)
+            base_df.createOrReplaceTempView(view)
+
+        tables = {
+            table: spark.sql(
+                f"SELECT DATE '{cutoff}' AS as_of_date, s.* FROM ({sig_sql.format(**params)}) s"
+            )
+            for table, sig_sql in SIGNAL_SQL.items()
+        }
+    except BaseException:
+        for base_df in base_dfs:
+            base_df.unpersist()
+        raise
+    return tables, base_dfs
+
+
+def build_gold_signals(
+    spark: SparkSession, silver: dict[str, DataFrame], as_of_date: str
+) -> dict[str, DataFrame]:
+    """Tính 4 bảng signal từ các bảng Silver, chỉ dùng dữ liệu đến hết `as_of_date`."""
+    tables, _ = _build_gold_signals_with_base(spark, silver, as_of_date, cache_base=False)
+    return tables
 
 
 def evaluate_gold_dq(
@@ -790,8 +848,10 @@ def evaluate_gold_dq(
     silver_money = Decimal(
         str(
             spark.sql(
-                "SELECT COALESCE(SUM(items_price_total), 0) "
-                "FROM g_orders WHERE delivered_ts IS NOT NULL"
+                "SELECT COALESCE(SUM(i.price), 0) "
+                "FROM g_items i "
+                "JOIN g_orders o USING (order_id) "
+                "WHERE o.delivered_ts IS NOT NULL"
             ).first()[0]
         )
     )
@@ -908,6 +968,10 @@ def load_gold_to_postgres(
     as_of_date: str,
     settings: Settings | None = None,
     jdbc_writer: Any = None,
+    *,
+    run_id: str | None = None,
+    dataset_version: str | None = None,
+    total_gmv_brl: Decimal | None = None,
 ) -> dict[str, int]:
     """Ghi 4 bảng Gold qua `staging.*` rồi thay thế nguyên tử snapshot `as_of_date` trong PostgreSQL."""
     cfg = settings or get_settings()
@@ -918,21 +982,31 @@ def load_gold_to_postgres(
     if missing:
         raise ValueError(f"Missing Gold DataFrame(s) for PostgreSQL load: {', '.join(missing)}")
 
-    # Bước 1: ghi dữ liệu staging bằng JDBC (chưa đụng tới bảng serving `gold.*`).
+    suffix = _staging_suffix(run_id)
+    staging_tables = {table: f"{table}__{suffix}" for table in GOLD_TABLE_COLUMNS}
+    resolved_version = dataset_version or cfg.dataset_version
+    resolved_run_id = run_id or f"manual_{suffix}"
+
+    # Bước 1: ghi dữ liệu staging theo từng run bằng JDBC (chưa đụng tới bảng serving `gold.*`).
     for table, cols in GOLD_TABLE_COLUMNS.items():
         writer(
             tables[table].select(*cols),
-            f"staging.{table}",
+            f"staging.{staging_tables[table]}",
             mode="overwrite",
             truncate=False,
             settings=cfg,
         )
 
-    # Bước 2: hoán đổi cả 4 bảng trong 1 transaction duy nhất; lỗi bất kỳ sẽ rollback toàn bộ.
+    # Bước 2: hoán đổi cả 4 bảng + cập nhật snapshot_registry trong 1 transaction có advisory lock.
     loaded_counts: dict[str, int] = {}
     with get_connection(cfg) as conn:
         with conn.cursor() as cur:
+            cur.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                (_STAGING_ADVISORY_LOCK_KEY,),
+            )
             for table, cols in GOLD_TABLE_COLUMNS.items():
+                staging_ident = sql.Identifier(staging_tables[table])
                 cur.execute(
                     sql.SQL("DELETE FROM gold.{} WHERE as_of_date = %s").format(
                         sql.Identifier(table)
@@ -945,16 +1019,68 @@ def load_gold_to_postgres(
                         sql.Identifier(table),
                         cols_sql,
                         cols_sql,
-                        sql.Identifier(table),
+                        staging_ident,
                     )
                 )
+                rowcount = cur.rowcount
                 loaded_counts[table] = (
-                    int(cur.rowcount) if cur.rowcount is not None and cur.rowcount >= 0 else 0
+                    int(rowcount) if rowcount is not None and rowcount >= 0 else 0
                 )
+                cur.execute(sql.SQL("DROP TABLE IF EXISTS staging.{}").format(staging_ident))
+
+            if total_gmv_brl is not None:
+                resolved_gmv = Decimal(str(total_gmv_brl))
+            else:
                 cur.execute(
-                    sql.SQL("DROP TABLE IF EXISTS staging.{}").format(sql.Identifier(table))
+                    "SELECT COALESCE(SUM(monetary_total), 0) "
+                    "FROM gold.customer_signals WHERE as_of_date = %s",
+                    (cutoff,),
                 )
+                gmv_row = cur.fetchone()
+                resolved_gmv = Decimal(str(gmv_row[0])) if gmv_row else Decimal("0")
+
+            cur.execute(
+                """
+                INSERT INTO gold.snapshot_registry (
+                    as_of_date, dataset_version, run_id, loaded_at,
+                    customer_rows, order_rows, product_rows, seller_rows, total_gmv_brl
+                ) VALUES (%s, %s, %s, (NOW() AT TIME ZONE 'utc'), %s, %s, %s, %s, %s)
+                ON CONFLICT (as_of_date) DO UPDATE SET
+                    dataset_version = EXCLUDED.dataset_version,
+                    run_id = EXCLUDED.run_id,
+                    loaded_at = EXCLUDED.loaded_at,
+                    customer_rows = EXCLUDED.customer_rows,
+                    order_rows = EXCLUDED.order_rows,
+                    product_rows = EXCLUDED.product_rows,
+                    seller_rows = EXCLUDED.seller_rows,
+                    total_gmv_brl = EXCLUDED.total_gmv_brl
+                """,
+                (
+                    cutoff,
+                    resolved_version,
+                    resolved_run_id,
+                    loaded_counts["customer_signals"],
+                    loaded_counts["order_signals"],
+                    loaded_counts["product_signals"],
+                    loaded_counts["seller_signals"],
+                    resolved_gmv,
+                ),
+            )
         conn.commit()
+
+    # Bước 3: cập nhật thống kê planner sau khi commit (best-effort, không làm fail quá trình nạp).
+    try:
+        with get_connection(cfg) as analyze_conn:
+            if hasattr(analyze_conn, "autocommit"):
+                analyze_conn.autocommit = True
+            with analyze_conn.cursor() as analyze_cur:
+                for table in (*GOLD_TABLE_COLUMNS, "snapshot_registry"):
+                    analyze_cur.execute(sql.SQL("ANALYZE gold.{}").format(sql.Identifier(table)))
+            if not getattr(analyze_conn, "autocommit", False):
+                analyze_conn.commit()
+    except Exception as exc:
+        logger.warning("[Gold] Post-load ANALYZE failed (non-fatal): %s", exc)
+
     return loaded_counts
 
 
@@ -969,7 +1095,7 @@ def run_gold_signals(
     silver_base_uri: str | None = None,
     gold_base_uri: str | None = None,
 ) -> dict[str, int]:
-    """Đọc Silver, tính 15 signal, chạy DQ, ghi MinIO Parquet và (tuỳ chọn) nạp PostgreSQL."""
+    """Đọc Silver, tính 15 signal, chạy DQ, nạp PostgreSQL (tuỳ chọn) và ghi MinIO Parquet."""
     cfg = settings or get_settings()
     cutoff = date.fromisoformat(as_of_date or cfg.as_of_date).isoformat()
     ver = dataset_version or cfg.dataset_version
@@ -979,6 +1105,7 @@ def run_gold_signals(
     started_at = time.monotonic()
 
     tables: dict[str, DataFrame] = {}
+    base_dfs: list[DataFrame] = []
     counts: dict[str, int] = {}
     pg_counts: dict[str, int] = {}
     dq_checks: list[dict[str, object]] = []
@@ -995,23 +1122,78 @@ def run_gold_signals(
         dq_run_started = True
 
     try:
+        silver_root = (
+            silver_base_uri.rstrip("/")
+            if silver_base_uri
+            else f"s3a://{cfg.minio_bucket}/silver/{ver}"
+        )
+        logger.info(
+            "[Gold] run_id=%s [1/5] Reading %d Silver input table(s) from %s (as_of=%s).",
+            resolved_run_id,
+            len(SILVER_INPUTS),
+            silver_root,
+            cutoff,
+        )
         silver = {
             name: spark.read.parquet(_layer_uri("silver", name, ver, cfg, silver_base_uri))
             for name in SILVER_INPUTS
         }
-        tables = {
-            name: df.cache() for name, df in build_gold_signals(spark, silver, cutoff).items()
-        }
+
+        logger.info(
+            "[Gold] run_id=%s [2/5] Computing Gold signal tables (cached base views) for as_of=%s.",
+            resolved_run_id,
+            cutoff,
+        )
+        raw_tables, base_dfs = _build_gold_signals_with_base(
+            spark,
+            silver,
+            cutoff,
+            cache_base=True,
+        )
+        for name, df in raw_tables.items():
+            tables[name] = df.cache()
+
+        logger.info("[Gold] run_id=%s [3/5] Running Gold DQ checks.", resolved_run_id)
         counts, dq_checks = evaluate_gold_dq(spark, tables)
         _raise_if_p0_failed(dq_checks)
 
+        if load_pg:
+            logger.info(
+                "[Gold] run_id=%s [4/5] Loading Gold snapshot into PostgreSQL (as_of=%s).",
+                resolved_run_id,
+                cutoff,
+            )
+            total_gmv_brl = _extract_gmv_from_dq_checks(dq_checks)
+            pg_counts = load_gold_to_postgres(
+                tables,
+                cutoff,
+                settings=cfg,
+                run_id=resolved_run_id,
+                dataset_version=ver,
+                total_gmv_brl=total_gmv_brl,
+            )
+            for table in GOLD_TABLE_COLUMNS:
+                if pg_counts.get(table) != counts[table]:
+                    raise RuntimeError(
+                        f"PostgreSQL row count mismatch for gold.{table}: "
+                        f"expected {counts[table]}, loaded {pg_counts.get(table)}"
+                    )
+
+        logger.info(
+            "[Gold] run_id=%s [5/5] Writing Gold Parquet tables to MinIO (as_of=%s).",
+            resolved_run_id,
+            cutoff,
+        )
         for table, df in tables.items():
             uri = f"{_layer_uri('gold', table, ver, cfg, gold_base_uri)}/as_of={cutoff}"
             df.select(*GOLD_TABLE_COLUMNS[table]).coalesce(1).write.mode("overwrite").parquet(uri)
-            logger.info("[Gold] %s rows=%d uri=%s", table, counts[table], uri)
-
-        if load_pg:
-            pg_counts = load_gold_to_postgres(tables, cutoff, settings=cfg)
+            logger.info(
+                "[Gold] run_id=%s %s rows=%d uri=%s",
+                resolved_run_id,
+                table,
+                counts[table],
+                uri,
+            )
 
         elapsed_s = time.monotonic() - started_at
         if dq_run_started:
@@ -1052,7 +1234,13 @@ def run_gold_signals(
                 right_align={1, 2},
             ),
         )
-    except Exception as exc:
+        p1_checks = [chk for chk in dq_checks if chk["severity"] == "P1"]
+        if p1_checks:
+            p1_summary = "; ".join(
+                f"{chk['target_table']}.{chk['rule_name']}: {chk['details']}" for chk in p1_checks
+            )
+            logger.info("[Gold] run_id=%s P1 info: %s", resolved_run_id, p1_summary)
+    except BaseException as exc:
         elapsed_s = time.monotonic() - started_at
         if dq_run_started:
             note = (
@@ -1078,6 +1266,8 @@ def run_gold_signals(
     finally:
         for df in tables.values():
             df.unpersist()
+        for base_df in base_dfs:
+            base_df.unpersist()
 
     return counts
 
@@ -1106,9 +1296,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _handle_sigterm(signum: int, _frame: Any) -> None:
+    logger.warning("[Gold] Received signal %d (SIGTERM); exiting cleanly.", signum)
+    raise SystemExit(143)
+
+
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     configure_logging()
+    signal.signal(signal.SIGTERM, _handle_sigterm)
     cfg = get_settings()
     if (not args.skip_pg_load or not args.skip_dq_log) and not args.skip_migrate:
         applied = apply_migrations(settings=cfg)
