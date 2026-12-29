@@ -27,7 +27,7 @@
 │   ├── m1/             # m1_tonghop_report.md, m1_issues.md, m1_eda_team_design.md, review_log.md
 │   ├── m2/             # plan_m2.md, signal_catalog.md
 │   └── eda/results/    # Bảng CSV tổng hợp EDA, cleaning_rules.csv, manifest.json & figures/
-├── notebooks/          # Các notebook EDA (01_m1_eda.ipynb, 02_m1_eda_checks.ipynb)
+├── notebooks/          # Các notebook EDA (01, 02 cho M1; 03 cho 15 signal M2; team/ lưu bản gốc từng người)
 ├── scripts/            # Script hỗ trợ (build_m1_issues.py, setup_spark4.ps1, setup_wsl.sh)
 ├── src/                # Code lõi
 │   ├── common/         # config.py, db.py, logging_utils.py, spark_pg.py
@@ -139,7 +139,7 @@ Logic EDA chỉ nằm trong `notebooks/01_m1_eda.ipynb` và `notebooks/02_m1_eda
 | Bronze (`src/pipeline/bronze_ingest.py`, `run_all.py`) | Chạy được |
 | Profiling M1 (`notebooks/01`, `02` → `src/pipeline/profiling.py` → `dq.eda_*`) | Chạy được |
 | Silver (`src/pipeline/silver/`, `silver_clean.py`, `run_all.py --stage silver`) | Chạy được |
-| Gold (`src/pipeline/gold_signals.py`) | Tính 15 signal và 4 bảng profiling theo `docs/m2/signal_catalog.md` (chờ đồng bộ định nghĩa NB03); chưa nối vào `run_all.py`, chưa nạp PostgreSQL |
+| Gold (`src/pipeline/gold_signals.py`) | Tính 15 signal và 4 bảng profiling theo `docs/m2/signal_catalog.md`; chưa nối vào `run_all.py`, chưa nạp PostgreSQL |
 
 > Xem hướng dẫn chi tiết cho cả **Bronze và Silver** (tối ưu Spark/S3A/JDBC, chế độ streaming, biến môi trường tuning/logging như `SPARK_SHUFFLE_PARTITIONS` / `SPARK_LOG_LEVEL` / `LOG_FORMAT`, cách đọc dữ liệu Bronze/Silver từ MinIO để làm EDA, quản lý migration `yoyo`, và cách chạy kiểm thử `pytest`) tại [docs/PIPELINE_QUICKSTART.md](docs/PIPELINE_QUICKSTART.md).
 
