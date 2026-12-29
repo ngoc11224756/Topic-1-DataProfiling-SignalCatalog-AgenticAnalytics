@@ -139,7 +139,7 @@ Logic EDA chỉ nằm trong `notebooks/01_m1_eda.ipynb` và `notebooks/02_m1_eda
 | Bronze (`src/pipeline/bronze_ingest.py`, `run_all.py`) | Chạy được |
 | Profiling M1 (`notebooks/01`, `02` → `src/pipeline/profiling.py` → `dq.eda_*`) | Chạy được |
 | Silver (`src/pipeline/silver/`, `silver_clean.py`, `run_all.py --stage silver`) | Chạy được |
-| Gold (`src/pipeline/gold_signals.py`) | Tính 15 signal theo `docs/m2/signal_catalog.md`; chưa nối vào `run_all.py`, chưa nạp PostgreSQL |
+| Gold (`src/pipeline/gold_signals.py`) | Tính 15 signal và 4 bảng profiling theo `docs/m2/signal_catalog.md` (chờ đồng bộ định nghĩa NB03); chưa nối vào `run_all.py`, chưa nạp PostgreSQL |
 
 > Xem hướng dẫn chi tiết cho cả **Bronze và Silver** (tối ưu Spark/S3A/JDBC, chế độ streaming, biến môi trường tuning/logging như `SPARK_SHUFFLE_PARTITIONS` / `SPARK_LOG_LEVEL` / `LOG_FORMAT`, cách đọc dữ liệu Bronze/Silver từ MinIO để làm EDA, quản lý migration `yoyo`, và cách chạy kiểm thử `pytest`) tại [docs/PIPELINE_QUICKSTART.md](docs/PIPELINE_QUICKSTART.md).
 
@@ -149,7 +149,7 @@ Logic EDA chỉ nằm trong `notebooks/01_m1_eda.ipynb` và `notebooks/02_m1_eda
 
 **Mục tiêu:** xây một **Customer Signal Catalog** thu nhỏ, sau đó xây **giao diện ngôn ngữ tự nhiên (NL)** trên nó — profile dữ liệu bẩn, định nghĩa các signal tái sử dụng được, rồi cho người dùng truy vấn bằng ngôn ngữ tự nhiên thay vì viết SQL.
 
-**Dataset:** Olist Brazilian E-Commerce (Kaggle) — 9 bảng quan hệ, 99k đơn hàng / 93k khách hàng, từ 09/2016 đến 10/2018.
+**Dataset:** Olist Brazilian E-Commerce (Kaggle) — 9 bảng quan hệ, ~99,4k đơn hàng (`99,092` đơn trong cửa sổ dùng được `2017-01`–`2018-08`) / `96,096` khách thực (`customer_unique_id`; ~93k có đơn giao hợp lệ), từ 09/2016 đến 10/2018.
 
 **Vì sao chọn Olist:** dữ liệu **bẩn thật** (thiếu giá trị, category không nhất quán, khoá ngoại bị gãy, giai đoạn đầu thưa thớt) — rất phù hợp để luyện profiling; schema giàu quan hệ để luyện NL→SQL.
 

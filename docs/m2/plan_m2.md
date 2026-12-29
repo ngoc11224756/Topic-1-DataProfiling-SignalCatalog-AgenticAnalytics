@@ -2,9 +2,9 @@
 
 > Nguồn: Google Doc "M2 Signal Catalog 20 signal và phân công" (bản 23/12, sau họp). Bản Google Doc là bản làm việc; file này là bản chốt để tra cứu trong repo.
 >
-> **Cập nhật 29/12/2026:** đổi từ 20 signal cấp khách sang 15 signal thuộc 4 profiling. Mục 2–12 đã viết theo bộ mới. Định nghĩa đầy đủ: [signal_catalog.md](signal_catalog.md).
+> **Cập nhật 29/12/2026:** đổi từ 20 signal cấp khách sang 15 signal thuộc 4 profiling. Mục 2–12 đã viết theo bộ mới và đồng bộ trực tiếp với chuẩn EDA NB03 (xem [signal_catalog.md](signal_catalog.md)). *Lưu ý:* `src/pipeline/gold_signals.py` sẽ được cập nhật theo định nghĩa NB03 ở bước Gold kế tiếp.
 
-M2 bắt đầu từ 23/12, chốt lại ngày 29/12 với 15 signal thuộc 4 profiling: khách hàng, đơn hàng, sản phẩm, người bán. Buổi họp ngày 23/12 cần chốt 14 điểm dưới đây trước khi Long dựng Silver và DS viết SQL. Cách xử lý từ M1 mới là đề xuất: nhóm đã xác nhận nhận định và mức độ của 25 vấn đề, chưa xác nhận cách xử lý chính thức.
+M2 bắt đầu từ 23/12 và chốt lại ngày 29/12 với 15 signal thuộc 4 profiling: khách hàng, đơn hàng, sản phẩm, người bán. Mục 1 lưu nguyên biên bản chốt 14 điểm của buổi họp ngày 23/12 để truy vết.
 
 ## 1. Cần chốt trong buổi họp
 
@@ -45,7 +45,8 @@ Catalog phục vụ Marketing và Sales tự hỏi bằng ngôn ngữ tự nhiê
   Hai signal `category_growth` và `category_season` tính ở cấp ngành hàng rồi gắn vào từng sản phẩm. Bang, thành phố, danh mục là chiều để cắt lát, không tính là signal.
 - **Ngày mốc:** as_of_date = 2018-08-31, cuối cửa sổ dùng được 01/2017 – 08/2018. Chỉ dùng dữ liệu trước ngày mốc để tránh bị leak.
 - **Doanh thu (GMV):** Tổng order_items.price, không gồm phí ship (nhóm đã chốt ở M1).
-- **Đơn thật:** Gộp đơn tách giỏ (các đơn liên tiếp của cùng khách cách nhau ≤ 24 giờ tính là 1 đơn, chốt ở điểm 8). Bộ 15 signal không có signal nào đếm số lần mua nên chưa cần cột này; giữ quy ước để dùng khi thêm signal ở M4.
+- **Đơn thật:** Gộp đơn tách giỏ (các đơn giao hợp lệ liên tiếp của cùng khách cách nhau `<= 24` giờ tính là 1 lần mua thực qua `purchase_group_id`, chốt ở điểm 8; `93,039` khách `PG1`, `1,981` khách mua lại = `2.13%`). Luôn áp dụng khi kiểm tra độ bền lặp lại (`#2`, `#3`) và giữ quy ước để dùng ở M4.
+- **Lọc giao trễ an toàn:** Mọi phép tính giao trễ bắt buộc lọc `delivery_delay_days.notna() & ~has_timestamp_anomaly` (Silver coalesce `is_delivered_late` thành `False`, làm lọt 8 đơn thiếu ngày giao và 242 đơn `has_timestamp_anomaly`).
 - **Feature Card:** Mỗi signal gồm: tên, định nghĩa, granularity, nguồn, công thức SQL, giá trị khi chưa có đơn, dùng được cho đối tượng mới không, kiểm tra leak, và các vấn đề M1 liên quan.
 
 `*` = liên quan tới target còn yếu (AUC dưới 0,65 ở ít nhất một năm) hoặc chưa đủ dữ liệu, chỉ dùng để nhắc hoặc cảnh báo. Dẫn chứng số liệu của từng signal nằm trong [signal_catalog.md](signal_catalog.md).
@@ -56,10 +57,10 @@ Ghép lại biết được: liên hệ khách lúc nào, mời món gì, ghi gi
 
 | # | Signal | Câu hỏi thực tế | Định nghĩa | Khi thiếu dữ liệu / lưu ý |
 |---|---|---|---|---|
-| 1 | monetary_total | Top 10% khách đóng góp bao nhiêu doanh thu? | Tổng `price` các đơn đã giao | 0 nếu chưa có đơn giao. Không gồm phí ship, không phải lợi nhuận |
-| 2 | customer_sector | Nên gợi ý khách này món thuộc ngành nào? | Ngành khách mua nhiều đơn nhất; ngành của đơn là ngành của món đắt nhất | `unknown` nếu sản phẩm thiếu danh mục |
-| 3 | installment_preference | Nên ghi giá theo tháng hay giá trả một lần? | Cách trả khách dùng nhiều nhất: góp dài (từ 6 kỳ), góp ngắn (2–5 kỳ), trả một lần, boleto, khác | Khách một đơn thì theo đúng đơn đó |
-| 4 | customer_status | Hôm nay nên chăm sóc ai, mời lại ai? | Theo đơn gần nhất: cần chăm sóc, chờ, mời lại, đã lâu | `cho` nếu chưa nhận hàng. Mốc 14 và 60 ngày do nhóm chọn |
+| 1 | `monetary_total` | Top 10% khách đóng góp bao nhiêu doanh thu? | Tổng `price` các đơn đã giao `<= as_of_date` | `0` nếu chưa có đơn giao. Không gồm phí ship, không phải lợi nhuận (không có COGS) |
+| 2 | `customer_sector` | Nên gợi ý khách này món thuộc ngành nào? | Ngành đại diện theo **12 nhóm ngành** NB03 (loại `'unknown'` nếu khách có đơn biết danh mục) | `unknown` nếu mọi đơn đều thiếu danh mục (`1.30%` GMV) |
+| 3 | `installment_preference` | Nên ghi giá theo tháng hay giá trả một lần? | Cách trả dùng nhiều nhất: `cc_6plus`, `cc_2_5x`, `cc_1x`, `boleto`, `other`. Cột phụ `last_monthly_payment` tính trên riêng dòng `credit_card` | Không dùng `orders.payment_total` (trộn voucher/boleto) |
+| 4 | `customer_status` | Hôm nay nên chăm sóc ai, mời lại ai? | **4-state chính:** `needs_care`, `wait`, `ready_to_reoffer`, `dormant` (`n=94,703`). Kèm **7-state tham chiếu `customer_status_7`** (`n=95,774`: tách `canceled_or_unavailable`, `pending_delivery`, `wait_post_delivery`, `dormant_61_180d`, `churned_gt_180d`) | Lọc sạch `~has_timestamp_anomaly`; 59 đơn giao T9 coi là chưa giao |
 
 ## 4. Profiling đơn hàng
 
@@ -67,9 +68,9 @@ Ghép lại biết được: đơn nào dễ trễ hoặc giao thiếu để bá
 
 | # | Signal | Câu hỏi thực tế | Định nghĩa | Khi thiếu dữ liệu / lưu ý |
 |---|---|---|---|---|
-| 5 | basket_type * | Đơn nào cần hỏi khách đã nhận đủ chưa? | Một món, nhiều món, hoặc nhiều người bán | Có ngay khi khách đặt hàng |
-| 6 | region_late_risk * | Khu vực nào nên hẹn ngày giao dài hơn? | Bang của khách thuộc nửa hay trễ nhất trong 12 tháng trước tháng đặt hàng: cao / thấp | null nếu bang có dưới 30 đơn đã giao |
-| 7 | days_to_promise_at_handover * | Đơn nào sắp trễ, cần báo khách? | Số ngày từ lúc người bán giao hàng cho đơn vị vận chuyển tới ngày hẹn | null nếu chưa bàn giao hoặc đơn có `has_timestamp_anomaly` |
+| 5 | `basket_type *` | Đơn nào cần hỏi khách đã nhận đủ chưa? | `1_item`, `multi_item_same_seller`, hoặc `multi_seller` | Có ngay khi đặt hàng (`multi_seller`: `47.20%` `1–2★`) |
+| 6 | `region_late_risk *` | Khu vực nào nên hẹn ngày giao dài hơn? | Tỷ lệ trễ mở rộng (EB `m=20`) của bang khách trước ngày đặt: `high_risk` / `low_risk` | Lọc `delivery_delay_days.notna() & ~has_timestamp_anomaly` |
+| 7 | `days_to_promise_at_handover *` | Đơn nào sắp trễ, cần báo khách? | Số ngày từ lúc bàn giao hãng vận chuyển tới ngày hẹn giao (`datediff`) | `null` nếu chưa bàn giao hoặc có `has_timestamp_anomaly` |
 
 ## 5. Profiling sản phẩm
 
@@ -77,11 +78,11 @@ Ghép lại biết được: món nào nên đẩy, món nào nên dừng để 
 
 | # | Signal | Câu hỏi thực tế | Định nghĩa | Khi thiếu dữ liệu / lưu ý |
 |---|---|---|---|---|
-| 8 | product_recent_orders | Món nào đang bán chạy để quảng cáo? | Số đơn trong 4 tuần gần nhất | 0 nếu không có đơn. Từ 10 đơn là bán chạy, 5–9 là bán đều |
-| 9 | product_growth * | Món tăng vọt có nên nhập thêm nhiều không? | Trong top 5% món bán nhiều: 25% tăng mạnh nhất là đang bùng, 25% thấp nhất là chậm lại | null nếu ngoài top 5% hoặc lên sàn chưa đủ 12 tuần |
-| 10 | category_growth | Ngành nào đang lên để đẩy và tìm thêm người bán? | Thị phần 8 tuần gần nhất so với 8 tuần trước: tăng, ổn định, giảm | null với ngành ít đơn hoặc thiếu danh mục |
-| 11 | category_season * | Ngành nào cần chuẩn bị hàng trước dịp lễ? | Dịp lễ mà thị phần của ngành tăng từ 1,5 lần | null nếu không có dịp nào. Mới có dữ liệu 1 mùa |
-| 12 | product_early_bad_reviews * | Món nào cần kiểm tra lại hàng? | Số lần 1–2 sao trong 10 đánh giá đầu, chỉ tính đơn 1 món giao đúng hẹn | null nếu chưa có đánh giá. Từ 3 lần là cần kiểm tra |
+| 8 | `product_recent_orders` | Món nào đang bán chạy để quảng cáo? | Số đơn trong 28 ngày gần nhất | `0` nếu không có đơn. `>= 10`: hot, `5–9`: steady |
+| 9 | `product_growth *` | Món tăng vọt có nên nhập thêm nhiều không? | `recent_4w / (prior_8w_avg_4w + 0.5)` trong top 5% bán nhiều: `surging`, `steady`, `cooling` | `null` nếu ngoài top 5% (`199` SP tại `31/08`) |
+| 10 | `category_growth` | Ngành nào đang lên để đẩy và tìm thêm người bán? | Thị phần **4 tuần** / trung bình 4w của **8 tuần trước** (nền `>= 20` đơn/4w): `growing`, `stable`, `declining` | `null` với ngành `< 20` đơn/4w hoặc thiếu danh mục |
+| 11 | `category_season *` | Ngành nào cần chuẩn bị hàng trước dịp lễ? | 3 tuần trước lễ (dừng `-5d`) vs `±42d`; `lift >= 1.15×`, `z >= 1.6`, `>= 30` đơn | `perfumery` Valentine `12/06` lặp 2 mùa; lễ T10–T12 mới 1 mùa; loại `'unknown'` khi gắn nhãn |
+| 12 | `product_early_bad_reviews *` | Món nào cần kiểm tra lại hàng? | Số lần `1–2★` trong **đúng 10 đánh giá đầu (`n == 10`)**, đơn 1 món giao đúng hẹn | `null` nếu `< 10` đánh giá hợp lệ; lọc `~has_timestamp_anomaly` |
 
 ## 6. Profiling người bán
 
@@ -89,25 +90,32 @@ Ghép lại biết được: người bán nào cần hỗ trợ, người bán 
 
 | # | Signal | Câu hỏi thực tế | Định nghĩa | Khi thiếu dữ liệu / lưu ý |
 |---|---|---|---|---|
-| 13 | seller_order_drop | Người bán nào đang mất đơn để Sales gọi? | Mức giảm của số đơn 30 ngày gần nhất so với trung bình tháng của 60 ngày trước | null nếu mức nền dưới 5 đơn mỗi tháng. Từ 0,5 là tụt đơn |
-| 14 | seller_first_30d_orders | Người bán mới nào cần hỗ trợ sớm? | Số đơn trong 30 ngày đầu bán trên sàn | Người bán chưa đủ 30 ngày thì là số tạm tính |
-| 15 | seller_prior_bad_rate * | Người bán nào hay bị chê? | Tỷ lệ đánh giá 1–2 sao, chỉ tính đơn có một người bán | null nếu dưới 10 đánh giá. Từ 0,2 là hay bị chê |
+| 13 | `seller_order_drop` | Người bán nào đang mất đơn để Sales gọi? | Mức giảm số đơn 30 ngày gần nhất so với trung bình tháng 60 ngày trước | `null` nếu nền `< 5` đơn/tháng. `>= 0.5` là sụt đơn |
+| 14 | `seller_first_30d_orders` | Người bán mới nào cần hỗ trợ sớm? | Số đơn trong 30 ngày đầu bán trên sàn (`orders_60d == 0` là proxy ngưng hoạt động) | Loại kiểm duyệt trái `2017-01` khi đo tỷ lệ ngưng bán (`1` đơn: `53.34%` 60d) |
+| 15 | `seller_prior_bad_rate *` | Người bán nào hay bị chê? | Tỷ lệ đánh giá `1–2★` trên **mọi đơn hợp lệ** `(seller_id, order_id)` | `null` nếu `< 10` đánh giá. `>= 0.20` là cảnh báo |
 
 ## 7. Câu agent phải từ chối hoặc hỏi lại
 
 Hành vi từ chối là tiêu chí đánh giá chính của đề tài. Catalog cần chỉ rõ cả những trường hợp dữ liệu hiện tại không thể phản hồi.
 
-| Câu hỏi | Agent phải | Vì sao |
-|---|---|---|
-| Doanh thu quý sau bao nhiêu? | Từ chối | Dự báo, không có trong dữ liệu |
-| Lợi nhuận theo khách là bao nhiêu? | Từ chối | Không có giá vốn; monetary_total không phải lợi nhuận |
-| Sản phẩm nào chưa bán được? | Từ chối | Dữ liệu chỉ có sản phẩm đã bán (M1) |
-| Khách nam hay nữ mua nhiều hơn? | Từ chối | Không có giới tính, tuổi |
-| Xu hướng tháng 10/2018? | Từ chối, kèm giải thích | Ngoài cửa sổ dùng được, dữ liệu bị cắt |
-| Cho tôi xem khách tốt | Hỏi lại | “Tốt” là chi nhiều (#1), hay vừa nhận hàng không gặp vấn đề và mời lại được (#4)? |
-| Khách nào đang rời bỏ? | Hỏi lại hoặc nêu định nghĩa | Catalog không có signal rời bỏ. Nhãn `da_lau` của customer_status (#4) chỉ có nghĩa là nhận hàng đã quá 60 ngày |
-| Khách mới gần đây mua gì nhiều? | Hỏi lại | Gần đây" là 30 / 60 / 90 ngày trước `2018-08-31`? "Khách mới mua" tính theo cách nào? chưa rõ HELP |
-| Doanh thu / tổng chi tiêu theo bang? | Nêu rõ định nghĩa hoặc hỏi lại | Xác nhận tính theo GMV (`price`, không gồm ship) trên đơn `delivered`, hay gồm cả phí ship (`gross`) ? HELP |
+| # | Nhóm câu hỏi | Agent phải | Căn cứ dữ liệu đã kiểm chứng & Proxy hợp lệ |
+|---:|---|---|---|
+| 1 | Dự báo tương lai (*"Doanh thu quý sau?"*) | Từ chối | Dữ liệu lịch sử cố định kết thúc tại `as_of_date = 2018-08-31`, không có dữ liệu dự báo |
+| 2 | Lợi nhuận / biên lãi ròng (*"Lợi nhuận mỗi khách?"*) | Từ chối | Không có giá vốn (`COGS`); `monetary_total` chỉ là **GMV (`SUM(price)`)**, không phải lợi nhuận |
+| 3 | Sản phẩm chưa bán được / Shop chưa từng có đơn | Từ chối + gợi ý proxy | Danh mục chỉ có thực thể `>= 1` đơn lịch sử (`EDA-REL-02`). Proxy hợp lệ: `orders_60d == 0` (*ngưng hoạt động*, không gọi là *"hết hàng"*) |
+| 4 | Nhân khẩu học / PII / Thương hiệu (`brand`) | Từ chối | Không có tuổi, giới tính, thu nhập cá nhân hay cột `brand`; chỉ dùng proxy hành vi có gắn nhãn rõ |
+| 5 | Pháp nhân doanh nghiệp B2B (*"Danh sách công ty B2B"*) | Từ chối khẳng định + làm rõ | Không có mã số thuế `CNPJ/CPF`; tách 2 proxy trái ngược: `B2B_Capex_Durable` (`0.98%`) vs `Bulk_SameSKU_Replenisher` (`3.08%`) |
+| 6 | Cam kết hiệu quả nhân quả (*"Tặng voucher tăng bao nhiêu %?"*) | Từ chối dự phóng nhân quả | Không có log khuyến mãi/email; chỉ báo cáo liên hệ quan sát, đề xuất A/B test có nhóm holdout |
+| 7 | Giải ẩn danh tên gian hàng | Từ chối | Tên gian hàng đã được ẩn danh hoá theo tên giả tưởng |
+| 8 | Xu hướng tháng `09–10/2018` hoặc năm `2016` | Từ chối + giải thích | Ngoài cửa sổ tin cậy `2017-01`–`2018-08` (`2018-09–10` có 20 đơn cắt cụt; `2016-11` không có đơn) |
+| 9 | Tên hãng vận chuyển hoặc lý do huỷ đơn / nghỉ bán | Từ chối | Olist không có `carrier_id`, lý do huỷ đơn hay lý do người bán rời sàn |
+| 10 | *"Khách hàng tốt nhất"* | Hỏi làm rõ | Đa nghĩa: chi tiêu (`monetary_total`), mua lại (`frequency_orders`), hài lòng (`avg_review_score`), hay Champions (`rfm_segment`)? |
+| 11 | *"Khách hàng đang rời bỏ"* (*Churn*) | Làm rõ / nêu ngưỡng ngày | `customer_status` 4-state chỉ gom `dormant` (`>60d`). Để tách `>180d`, bắt buộc trích dẫn **`customer_status_7`** (`dormant_61_180d`, `churned_gt_180d`) hoặc **`lifecycle_stage`** (`at_risk: 91–180d`, `churned: >180d`) |
+| 12 | *"Doanh thu theo bang"* / *"Khách mua gần đây"* | Nêu định nghĩa mặc định | Mặc định **GMV = `SUM(price)`** trên đơn giao hợp lệ có **`order_delivered_customer_date <= 2018-08-31`** (không gồm ship); hỏi lại cửa sổ `30/60/90` ngày và khách mới tính theo đơn đầu hay `PG1` |
+| 13 | Cơ cấu doanh thu / đơn theo danh mục | Bắt buộc giữ `'unknown'` | Hiển thị rõ tỷ trọng thiếu danh mục (`610` SP, `1.41%` đơn, `1.30%` GMV) thay vì lọc bỏ làm sai mẫu số 100% |
+| 14 | So sánh tỷ lệ viết tiêu đề đánh giá trước/sau T4/2018 | Từ chối coi là đổi hành vi | Ô tiêu đề ra mắt **`2018-04-26`** (null giảm từ `100% → ~62%` do UI); chỉ so sánh `review_comment_message` |
+| 15 | Quy kết SKU gây đánh giá `1★` trong đơn nhiều món | Kèm cảnh báo bắt buộc | Review gắn ở cấp `order_id`, không gắn riêng từng SKU trong giỏ nhiều món/nhiều shop; `~57%` đánh giá không có chữ |
+| 16 | So sánh chất lượng vận hành / huỷ đơn `2017` vs `2018` | Kèm cảnh báo cấu trúc | Nêu rõ dịch chuyển đơn SP (`37.4% → 47.0%`), tỷ lệ bình luận giảm (`42.8% → 35.9%`), sốc trễ `02–03/2018`, đình công `05/2018` và `51` đơn `voucher` `0` món tháng `08/2018` |
 
 ## 8. Phân công, ưu tiên và việc cần chốt
 
@@ -124,14 +132,14 @@ Người phụ trách rà lại Feature Card và SQL của signal mình nhận. 
 
 ### Thứ tự thực hiện
 
-1.  **Đợt 1 (7 signal dùng được để xếp danh sách hoặc lọc):** #1–4, #8, #10, #13.
-2.  **Đợt 2 (8 signal còn lại):** #5–7, #9, #11, #12, #14, #15. Bảy signal có dấu `*` chỉ dùng để nhắc hoặc cảnh báo; #14 làm cùng nhóm người bán. Nếu không kịp thì chuyển thành ứng viên ở M4.
+1. **Đợt 1 (7 signal dùng được để xếp danh sách hoặc lọc):** #1–4, #8, #10, #13.
+2. **Đợt 2 (8 signal còn lại):** #5–7, #9, #11, #12, #14, #15. Bảy signal có dấu `*` chỉ dùng để nhắc hoặc cảnh báo; #14 làm cùng nhóm người bán. Nếu không kịp thì chuyển thành ứng viên ở M4.
 
 **Quy ước thêm signal sau M2:** Được phép thêm vào M4 nếu signal có thể tái sử dụng cho nhiều bài toán, đồng thời chuẩn bị đầy đủ Feature Card, DQ check, data dictionary, và các câu hỏi mẫu. Catalog sẽ chính thức khóa trước khi chạy đánh giá cuối (khoảng giữa tuần 5).
 
 ## 9. Silver và Gold: cách xử lý cần xác nhận
 
-Tầng Silver chỉ thực hiện làm sạch dữ liệu; các cột phục vụ tính toán signal sẽ nằm ở tầng Gold hoặc trực tiếp trong SQL của DS. Long triển khai ngay nhóm quy tắc “giữ nguyên”; đối với các điểm 1–6 sẽ thực hiện sau khi họp thống nhất.
+Tầng Silver chỉ thực hiện làm sạch dữ liệu; các cột phục vụ tính toán signal sẽ nằm ở tầng Gold hoặc trực tiếp trong SQL của DS. Toàn bộ các điểm 1–7 đã được **Chốt** trong biên bản họp 23/12 (mục 1) và đã triển khai trên Silver (PR #15).
 
 ### Giữ nguyên từ M1 (Điểm 7 - Long làm ngay)
 
@@ -150,7 +158,7 @@ Tầng Silver chỉ thực hiện làm sạch dữ liệu; các cột phục v�
 | Chuẩn hoá tên thành phố bằng cách bỏ dấu | Mất tên thật (“São Paulo” thành “sao paulo”), agent M4 khó khớp | Giữ tên gốc + cột city_norm để gom nhóm |
 | Bỏ dòng đánh giá mượn từ đơn khác (40 dòng) | Trái với quyết định 22/12: đánh giá dùng chung trong giỏ là hợp lệ | Giữ cả 64 dòng, gắn cờ has_review_before_purchase (điểm 3) |
 
-**Cần quyết định (Điểm 4–6):** Xử lý 610 sản phẩm thiếu danh mục, cờ thanh toán lệch, và thứ tự xử lý dữ liệu geolocation (xem đề xuất chi tiết tại bảng đầu tài liệu).
+**Đã chốt (Điểm 4–6, xem mục 1):** 610 sản phẩm thiếu danh mục (`NULL` + `is_category_missing` ở Silver, `'unknown'` ở Gold), 2 cờ thanh toán lệch (`is_installment_interest_overpay` vs `has_payment_mismatch`), và thứ tự xử lý dữ liệu `geolocation` (null toạ độ sai → bỏ trùng → trung vị mỗi ZIP).
 
 **Thuộc Gold hoặc truy vấn, không thuộc Silver:** Loại 775 đơn không có hàng khỏi doanh thu; gộp bảng con về mức đơn trước khi thực hiện nối; chỉ phân tích xu hướng trong khoảng thời gian 01/2017 – 08/2018.
 
@@ -182,7 +190,7 @@ Mốc 23–25/12 của bộ 20 signal đã qua. Các bước còn lại của b�
 | Signal cũ | Trong bộ mới |
 |---|---|
 | #8 monetary_total | #1, giữ nguyên định nghĩa |
-| #17 favorite_category | #2 customer_sector: gộp danh mục thành 8 ngành |
+| #17 favorite_category | #2 `customer_sector`: gộp danh mục thành **12 nhóm ngành** (+ `other`, `unknown`) theo chuẩn NB03 |
 | #19 preferred_payment_type, #20 avg_installments | #3 installment_preference |
 | #13 last_review_score, #14 late_delivery_rate | #4 customer_status, chỉ xét đơn gần nhất |
 | #1–7, #9–12, #15, #16, #18 | Không còn trong bộ 15; có thể là ứng viên ở M4 |
@@ -195,10 +203,10 @@ Mỗi điểm đã có đề xuất và `gold_signals.py` đang tính theo đề
 |---|---|---|---|---|
 | 2 | customer_sector | Khách mua nhiều ngành thì chọn ngành nào | Ngành có nhiều đơn nhất; hoà thì lấy ngành của đơn gần nhất | Quốc |
 | 3 | installment_preference | Khách đổi cách trả giữa các đơn | Cách trả của nhiều đơn nhất; hoà thì lấy đơn gần nhất | Quốc |
-| 4 | customer_status | Đơn giao sau ngày mốc có tính là trễ không | Không, vì tại ngày mốc chưa biết; xếp vào `cho` | Quốc |
-| 6 | region_late_risk | Tính tỷ lệ trễ tại thời điểm nào | 12 tháng trước tháng đặt hàng, chỉ đơn đã giao trước tháng đó | Diệp |
+| 4 | `customer_status` | Đơn giao sau ngày mốc có tính là trễ không | Không, vì tại ngày mốc chưa biết; xếp vào `wait` (`pending_delivery` ở `customer_status_7`) | Quốc |
+| 6 | `region_late_risk` | Tính tỷ lệ trễ tại thời điểm nào | *Expanding Empirical Bayes prior* (`m=20`) trước ngày đặt hàng (hoặc 12 tháng trước tháng đặt hàng), lọc `delivery_delay_days.notna() & ~has_timestamp_anomaly` | Diệp |
 | 8, 12, 13, 15 | Mốc 10 đơn, 3 lần, một nửa, 20% | Số cố định hay phân vị | Bản này dùng số cố định, hợp với quy mô Olist; đổi sang phân vị nếu áp dụng cho sàn lớn hơn | Ngọc, Diệp |
-| 11 | category_season | Mới có một mùa | Chỉ gắn nhãn khi ngành có từ 100 đơn trong đợt và tăng từ 1,5 lần | Ngọc |
+| 11 | `category_season` | Lễ T10–T12 mới có 1 mùa | Chuẩn NB03: cửa sổ 3 tuần trước lễ (dừng `-5d`) vs `±42d`, gắn nhãn khi `lift >= 1.15×`, `z >= 1.6`, `>= 30` đơn (gồm Valentine `12/06`) | Ngọc |
 
 ### C. Quy ước làm việc
 
@@ -207,6 +215,19 @@ Mỗi điểm đã có đề xuất và `gold_signals.py` đang tính theo đề
 - Nguồn SQL: đọc Silver.
 - Mọi SQL dùng chung quy tắc chống leak ở điểm 11: chỉ đơn mua và giao ≤ as_of_date, đánh giá trả lời ≤ as_of_date.
 - Feature Card, mục "vấn đề M1 liên quan": ghi mã vấn đề lấy từ bảng `dq.eda_issues` (ví dụ `EDA-TIM-02-002`), không chép lại mô tả. Quy tắc xử lý tra ở `dq.eda_cleaning_rules`. Hai bảng này do `python -m src.pipeline.profiling` nạp (PR `m1_update_eda`).
+
+### D. Tóm tắt sổ đối chiếu 119 tín hiệu (đồng bộ NB03 §5.3)
+
+Mỗi tín hiệu, biến ứng viên và chỉ số từ `plan_m2.md` cũ và các notebook EDA M2 của nhóm được phân loại **độc quyền 1–1** (`15 + 30 + 30 + 44 = 119` dòng):
+
+| Phân loại | Số lượng | Nội dung chính |
+|---|---:|---|
+| **`KEEP` (GIỮ)** | **15** | 15 signal chính thức thuộc 4 profiling (`Khách hàng: 4`, `Đơn hàng: 3`, `Sản phẩm: 5`, `Người bán: 3`) — định nghĩa tại [signal_catalog.md](signal_catalog.md) |
+| **`MERGED` (GỘP)** | **30** | Các biến tiền thân/trùng nghĩa đã hợp nhất vào 15 signal chính (ví dụ: `value_tier` → `#1`; `favorite_category`/`main_category_group`/`cat_archetype` → `#2`; `avg_installments`/`customer_profile` → `#3`; `reoffer_window` → `#4`; `avg_items_per_order`/`multi_seller_rate`/`is_bulk_buyer` → `#5`; `cross_state_rate`/`geo_urban_tier`/`is_sp_state` → `#6`; `seller_prior_bad_eb10` → `#15`) |
+| **`DISMISSED` (LOẠI)** | **30** | Ứng viên bị loại do **nghiệp vụ** (`pg1_product_photos_tier`), **thống kê phẳng** (`freight_burden_1item`, `payday_wave_flag`, `delivery_slack_tier`, `desc_len_tier`, `approval_wait_tier`, `weight_tier`, `sector × spend_band`, `installment_stretch_vs_cat`, `log1p_orders_60d` cho lặp lại), **drift `2017→2018`** (`seller_handover_late_rate` / `seller_prior_late_ho_eb10`, `monthly_parcela_tier`), hoặc **bất thường DQ** (`voucher` hủy tháng `08/2018`) |
+| **`DEFERRED_FUTURE_AGENT` (GÁC LẠI)** | **44** | Chỉ số mô tả/M3 DQ/M4 ad-hoc giữ để Agent M4 tham chiếu (ví dụ: `recency_days`, `frequency_orders`, `is_repeat_customer`, `lifecycle_stage`, `rfm_segment`, `avg_order_value`, `avg_review_score`, `last_review_score`, `late_delivery_rate`, `avg_delivery_days`, `buyer_type_proxy`, `voc_complaint_root_cause`, `was_surveyed_before_delivery`, `seller_customer_km_tier`, `truck_strike_flag`, `comment_rate`) |
+
+*Ghi chú: Chi tiết từng dòng (1–119) kèm số liệu và nguồn PR/notebook được giữ tại notebook EDA hợp nhất của nhóm; `src/pipeline/gold_signals.py` sẽ đồng bộ theo chuẩn NB03 ở bước Gold kế tiếp.*
 
 ### Giao việc
 
