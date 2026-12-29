@@ -2,7 +2,7 @@
 
 > Từ điển dữ liệu dành cho người dùng nghiệp vụ (Marketing, Sales, Ops) không viết SQL **và** làm nguồn truy xuất ngữ nghĩa (retrieval corpus) cho Agent NL→SQL ở M4 (xem [topic-1-problem-statement.md](../topic-1-problem-statement.md) mục M4.1).
 >
-> Tài liệu này đồng bộ với [signal_catalog.md](signal_catalog.md), [plan_m2.md](plan_m2.md) và [005_gold_views.sql](../../migrations/005_gold_views.sql). Số liệu đối chiếu của snapshot `2018-08-31` nằm ở mục 6; khi nạp snapshot mới, chạy [gold_snapshot_report.sql](../../scripts/gold_snapshot_report.sql) rồi cập nhật mục đó.
+> Tài liệu này đồng bộ với [signal_catalog.md](signal_catalog.md), [plan_m2.md](plan_m2.md), [005_gold_views.sql](../../migrations/005_gold_views.sql) và [006_gold_view_fixes.sql](../../migrations/006_gold_view_fixes.sql). Số liệu đối chiếu của snapshot `2018-08-31` nằm ở mục 6; khi nạp snapshot mới, chạy [gold_snapshot_report.sql](../../scripts/gold_snapshot_report.sql) rồi cập nhật mục đó.
 
 ---
 
@@ -130,13 +130,13 @@ Mọi view chỉ trả về snapshot `MAX(as_of_date)` của bảng chính và �
 
 - **Nguồn:** `gold.order_signals` tại `MAX(as_of_date)`.
 - **Phạm vi ứng viên:** đơn chưa giao (`delivery_state <> 'delivered'`) **hoặc** đơn `multi_seller` đã giao trong vòng `0–7` ngày gần nhất (`days_since_delivery BETWEEN 0 AND 7`). Chỉ giữ dòng bật ít nhất 1 cờ cảnh báo.
-- **Bốn cờ cảnh báo:**
-  - `alert_overdue`: chưa giao và đã qua ngày hẹn (`days_overdue > 0`).
-  - `alert_near_promise`: chưa giao, chưa quá hẹn và `days_to_promise_at_handover <= 3` (khác `NULL`).
-  - `alert_high_risk_region`: chưa giao, chưa quá hẹn và `region_late_risk = 'high_risk'` (trả `FALSE` khi `region_late_risk IS NULL`).
+- **Bốn cờ cảnh báo (không loại trừ nhau ở 3 cờ chẩn đoán):**
+  - `alert_overdue`: chưa giao và đã qua ngày hẹn (`days_overdue > 0`; `NULL` nếu thiếu `order_estimated_ts`).
+  - `alert_near_promise`: chưa giao và `days_to_promise_at_handover <= 3` (khác `NULL`).
+  - `alert_high_risk_region`: chưa giao và `region_late_risk = 'high_risk'` (trả `FALSE` khi `region_late_risk IS NULL`).
   - `alert_multi_seller`: `basket_type = 'multi_seller'`.
 - **Thứ tự ưu tiên `action`:**
-  1. Quá hẹn trên `30` ngày → `'investigate_stuck_order'` (đơn treo lâu, cần tra lại trạng thái)
+  1. Quá hẹn trên `30` ngày → `'investigate_stuck_order'` (đơn treo lâu, cần tra lại trạng thái — lưu ý `gold.order_signals` không lưu `order_status`, nên nhóm này gồm cả đơn đang kẹt trạng thái và `8` đơn `delivered` thiếu `order_delivered_ts`)
   2. Quá hẹn `1–30` ngày → `'contact_overdue'` (liên hệ khách ngay)
   3. `alert_multi_seller AND alert_near_promise` → `'check_multi_package_and_warn_delay'`
   4. `alert_multi_seller` → `'check_multi_package'`
@@ -154,7 +154,7 @@ Mọi view chỉ trả về snapshot `MAX(as_of_date)` của bảng chính và �
 - **Nguồn:** `gold.product_signals` nối trái `gold.seller_signals` theo `(as_of_date, main_seller_id)`. Chỉ giữ dòng có `action IS NOT NULL`.
 - **Thứ tự ưu tiên `action`:**
   1. `product_early_bad_reviews >= 3` → `'check_quality'`
-  2. Người bán chính có `seller_prior_bad_rate >= 0.20` và món đang bán (thuộc top 5% hoặc từ 5 đơn) → `'pause_ads_bad_seller'`
+  2. Người bán chính có `seller_prior_bad_rate >= 0.20` và món đang bán (thuộc top 5% hoặc từ 5 đơn) → `'pause_ads_bad_seller'` (*không chạy / tạm ngừng đẩy quảng cáo*; Olist không có log chi phí quảng cáo)
   3. `product_growth = 'cooling'` → `'watch_cooling'`
   4. `product_growth = 'surging'` → `'push_careful_stock'`
   5. `product_recent_orders >= 10 OR (product_recent_orders >= 5 AND category_growth = 'growing')` → `'push'`
@@ -179,7 +179,7 @@ Mọi view chỉ trả về snapshot `MAX(as_of_date)` của bảng chính và �
 - **Câu hỏi nghiệp vụ mẫu:**
   1. *"Có bao nhiêu người bán đang mất ít nhất 50% đơn hàng (`order_drop`) để Sales liên hệ hỗ trợ?"*
   2. *"Những người bán đang còn hoạt động (`orders_30d > 0`) nào hay bị chê `>= 20%` (`flag_often_criticized`)?"*
-  3. *"Người bán mới dưới 90 ngày tuổi nào đang chậm đơn (`new_low`) vs khởi đầu tốt (`new_good`)?"*
+  3. *"Người bán mới `30–89` ngày tuổi nào đang chậm đơn (`new_low`) vs dưới `90` ngày tuổi khởi đầu tốt (`new_good`)?"*
   4. *"Có bao nhiêu người bán có `seller_prior_bad_rate >= 0.20` nếu tính cả shop đã ngưng có đơn trong 30 ngày qua?"*
 
 ---
@@ -229,7 +229,7 @@ Hành vi từ chối đúng lúc là tiêu chí đánh giá chính của đề t
 
 - Feature Cards & công thức Spark SQL gốc: [signal_catalog.md](signal_catalog.md)
 - Quyết định M2 & bảng đối chiếu 119 tín hiệu: [plan_m2.md](plan_m2.md)
-- Định nghĩa View & `COMMENT ON` trong PostgreSQL: [005_gold_views.sql](../../migrations/005_gold_views.sql)
+- Định nghĩa View & `COMMENT ON` trong PostgreSQL: [005_gold_views.sql](../../migrations/005_gold_views.sql), [006_gold_view_fixes.sql](../../migrations/006_gold_view_fixes.sql) và [007_gold_hardening.sql](../../migrations/007_gold_hardening.sql)
 - Script đối chiếu snapshot chỉ đọc: [gold_snapshot_report.sql](../../scripts/gold_snapshot_report.sql)
 
 ### Số liệu snapshot đã đối chiếu (`kaggle_v1`, `as_of_date = 2018-08-31`)

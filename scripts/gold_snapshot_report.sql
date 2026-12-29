@@ -107,15 +107,17 @@ FROM gold.v_customer_actions
 WHERE customer_status = 'ready_to_reoffer';
 
 \echo ''
-\echo '=== 2d. Customer Breakdown: Top suggested product per sector ==='
-SELECT DISTINCT
+\echo '=== 2d. Customer Breakdown: Suggested products per sector ==='
+SELECT
     customer_sector AS sector,
     suggested_product_id,
     suggested_category,
-    suggested_price
+    suggested_price,
+    COUNT(*) AS customer_count
 FROM gold.v_customer_actions
 WHERE has_recommendation
-ORDER BY sector ASC;
+GROUP BY customer_sector, suggested_product_id, suggested_category, suggested_price
+ORDER BY sector ASC, customer_count DESC, suggested_product_id ASC;
 
 \echo ''
 \echo '=== 3a. Order Breakdown: delivery_state across gold.order_signals ==='

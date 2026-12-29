@@ -460,3 +460,103 @@ def test_monetary_reconcile_silver_detects_items_price_drift(spark: Any) -> None
 
     with pytest.raises(ValueError, match="monetary_reconcile_silver"):
         check_gold_signals(spark, tables)
+
+
+def test_purchased_product_ids_dedup_sort_and_filter(spark: Any) -> None:
+    bought = END - timedelta(days=20)
+    silver = {
+        "orders": spark.createDataFrame(
+            [
+                (
+                    "o1",
+                    "c1",
+                    "SP",
+                    "delivered",
+                    bought,
+                    bought + timedelta(days=1),
+                    bought + timedelta(days=2),
+                    bought + timedelta(days=5),
+                    3,
+                    1,
+                    Decimal("150.00"),
+                    1,
+                    "credit_card",
+                    False,
+                    -3,
+                ),
+                (
+                    "o2",
+                    "c1",
+                    "SP",
+                    "canceled",
+                    bought,
+                    None,
+                    None,
+                    bought + timedelta(days=5),
+                    1,
+                    1,
+                    Decimal("90.00"),
+                    1,
+                    "credit_card",
+                    False,
+                    None,
+                ),
+                (
+                    "o3",
+                    "c1",
+                    "SP",
+                    "delivered",
+                    END + timedelta(days=1),
+                    END + timedelta(days=2),
+                    END + timedelta(days=3),
+                    END + timedelta(days=6),
+                    1,
+                    1,
+                    Decimal("80.00"),
+                    1,
+                    "credit_card",
+                    False,
+                    None,
+                ),
+            ],
+            ORDER_SCHEMA,
+        ),
+        "order_items": spark.createDataFrame(
+            [
+                ("o1", 1, "p_z", "s1", Decimal("50.00")),
+                ("o1", 2, "p_a", "s1", Decimal("50.00")),
+                ("o1", 3, "p_z", "s1", Decimal("50.00")),
+                ("o2", 1, "p_canceled", "s1", Decimal("90.00")),
+                ("o3", 1, "p_future", "s1", Decimal("80.00")),
+            ],
+            "order_id string, order_item_id int, product_id string, seller_id string, "
+            "price decimal(12,2)",
+        ),
+        "order_payments": spark.createDataFrame(
+            [
+                ("o1", "credit_card", 1, Decimal("150.00")),
+                ("o2", "credit_card", 1, Decimal("90.00")),
+                ("o3", "credit_card", 1, Decimal("80.00")),
+            ],
+            "order_id string, payment_type string, payment_installments int, "
+            "payment_value decimal(12,2)",
+        ),
+        "order_reviews": spark.createDataFrame(
+            [],
+            "review_id string, order_id string, review_score int, review_answer_ts timestamp, "
+            "has_review_before_purchase boolean",
+        ),
+        "products": spark.createDataFrame(
+            [
+                ("p_a", "toys"),
+                ("p_z", "toys"),
+                ("p_canceled", "toys"),
+                ("p_future", "toys"),
+            ],
+            "product_id string, product_category_name_en string",
+        ),
+    }
+
+    tables = build_gold_signals(spark, silver, "2018-08-31")
+    rows = {r["customer_unique_id"]: r.asDict() for r in tables["customer_signals"].collect()}
+    assert rows["c1"]["purchased_product_ids"] == ["p_a", "p_z"]

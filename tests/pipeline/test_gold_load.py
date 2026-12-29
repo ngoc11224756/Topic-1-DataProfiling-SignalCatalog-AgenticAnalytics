@@ -227,6 +227,44 @@ def test_005_views_reference_valid_columns_and_grant_agent_reader() -> None:
         assert f"gold.{view}" in joined_grants
 
 
+def test_006_view_fixes_migration_contract() -> None:
+    sql_text = (PROJECT_ROOT / "migrations" / "006_gold_view_fixes.sql").read_text(encoding="utf-8")
+    assert not _find_semicolons_in_single_quotes(sql_text)
+    assert "staging" not in sql_text.lower()
+
+    for view in GOLD_VIEWS:
+        assert re.search(
+            rf"CREATE\s+OR\s+REPLACE\s+VIEW\s+gold\.{re.escape(view)}\s+AS\b",
+            sql_text,
+            re.IGNORECASE,
+        ), f"Missing CREATE OR REPLACE VIEW for gold.{view}"
+
+    for view in ("v_customer_actions", "v_order_alerts", "v_product_actions"):
+        assert re.search(
+            rf"COMMENT\s+ON\s+VIEW\s+gold\.{re.escape(view)}\s+IS\b",
+            sql_text,
+            re.IGNORECASE,
+        ), f"Missing updated COMMENT ON VIEW for gold.{view}"
+
+    # Guard against PostgreSQL GREATEST(NULL, 0) returning 0.
+    assert re.search(
+        r"s\.delivery_state\s*<>\s*'delivered'\s+AND\s+s\.order_estimated_ts\s+IS\s+NOT\s+NULL",
+        sql_text,
+        re.IGNORECASE,
+    )
+    # alert_near_promise and alert_high_risk_region must remain non-exclusive diagnostic flags.
+    assert not re.search(r"COALESCE\(o\.days_overdue,\s*0\)\s*=\s*0", sql_text, re.IGNORECASE)
+
+    grant_lines = [
+        line for line in sql_text.splitlines() if line.strip().upper().startswith("GRANT ")
+    ]
+    assert grant_lines, "Expected GRANT SELECT statement in 006_gold_view_fixes.sql"
+    joined_grants = " ".join(grant_lines)
+    assert "agent_reader" in joined_grants
+    for view in GOLD_VIEWS:
+        assert f"gold.{view}" in joined_grants
+
+
 def test_007_hardening_migration_contract() -> None:
     sql_text = (PROJECT_ROOT / "migrations" / "007_gold_hardening.sql").read_text(encoding="utf-8")
     assert not _find_semicolons_in_single_quotes(sql_text)
@@ -765,6 +803,7 @@ def test_trial_dataset_cannot_overwrite_serving_gold(
 ) -> None:
     cfg = make_settings(dataset_version="kaggle_v1")
     monkeypatch.setattr(run_all, "get_settings", lambda: cfg)
+    monkeypatch.setattr(gold_signals, "get_settings", lambda: cfg)
 
     with pytest.raises(ValueError, match="--skip-pg-load"):
         gold_signals.run_gold_signals(
@@ -775,10 +814,38 @@ def test_trial_dataset_cannot_overwrite_serving_gold(
         )
     for argv in (
         ["--stage", "gold", "--dataset-version", "sample_v1"],
+        ["--stage", "silver-gold", "--dataset-version", "eval_injected_v1"],
         ["--stage", "all", "--sample"],
     ):
         with pytest.raises(ValueError, match="--skip-pg-load"):
             run_all.main(argv)
+
+    # Direct gold_signals.main() must fail fast before migrations or Spark startup.
+    called: list[str] = []
+    monkeypatch.setattr(gold_signals, "apply_migrations", lambda **_: called.append("migrate"))
+    monkeypatch.setattr(gold_signals, "get_spark", lambda *_a, **_kw: called.append("spark"))
+    with pytest.raises(ValueError, match="--skip-pg-load"):
+        gold_signals.main(["--dataset-version", "eval_injected_v1"])
+    assert called == []
+
+    # Passing --skip-pg-load is allowed for trial datasets.
+    gold_runs: list[dict[str, Any]] = []
+
+    class _DummySpark:
+        def stop(self) -> None:
+            called.append("stop")
+
+    monkeypatch.setattr(gold_signals, "get_spark", lambda *_a, **_kw: _DummySpark())
+    monkeypatch.setattr(
+        gold_signals,
+        "run_gold_signals",
+        lambda *_a, **kw: gold_runs.append(kw) or {},
+    )
+    gold_signals.main(["--dataset-version", "eval_injected_v1", "--skip-pg-load", "--skip-dq-log"])
+    assert len(gold_runs) == 1
+    assert gold_runs[0]["load_pg"] is False
+    assert gold_runs[0]["dataset_version"] == "eval_injected_v1"
+    assert called == ["stop"]
 
 
 def test_run_all_and_gold_cli_parse_args(

@@ -1306,6 +1306,8 @@ def main(argv: list[str] | None = None) -> None:
     configure_logging()
     signal.signal(signal.SIGTERM, _handle_sigterm)
     cfg = get_settings()
+    if not args.skip_pg_load:
+        ensure_serving_version(args.dataset_version or cfg.dataset_version)
     if (not args.skip_pg_load or not args.skip_dq_log) and not args.skip_migrate:
         applied = apply_migrations(settings=cfg)
         if applied:
