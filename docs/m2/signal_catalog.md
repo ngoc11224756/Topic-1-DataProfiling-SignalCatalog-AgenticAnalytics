@@ -18,6 +18,32 @@ Từ **119 tín hiệu, biến ứng viên và chỉ số** đề xuất trong M
 
 ## 2. Tóm tắt 15 Signal theo 4 Profiling
 
+### Bảng catalog
+
+Mỗi dòng tóm tắt một Feature Card ở mục 4–7. Mẫu card gồm 9 mục nhóm chốt ngày 23/12 (điểm 12 trong [plan_m2.md](plan_m2.md)), thêm mục Giá trị.
+
+| # | Signal | Định nghĩa | Granularity | Nguồn (bảng Silver) | Khi chưa có dữ liệu | Dùng cho đối tượng mới |
+|---:|---|---|---|---|---|---|
+| 1 | `monetary_total` | Tổng tiền hàng các đơn đã giao, không gồm phí ship | `customer_unique_id` | `orders` | 0 | Có, từ đơn đầu đã giao |
+| 2 | `customer_sector` | Nhóm ngành khách mua nhiều lần nhất | `customer_unique_id` | `orders`, `order_items`, `products` | `unknown` | Có, từ đơn đầu |
+| 3 | `installment_preference` | Cách trả tiền khách dùng nhiều nhất | `customer_unique_id` | `orders`, `order_payments` | `other` | Có, từ đơn đầu |
+| 4 | `customer_status` | Trạng thái theo đơn gần nhất: cần chăm sóc, chờ, mời lại được, ngủ đông | `customer_unique_id` | `orders`, `order_reviews` | `wait` | Có, từ đơn đầu |
+| 5 | `basket_type *` | Đơn 1 món, nhiều món cùng shop hay nhiều shop | `order_id` | `orders` | Không xảy ra | Có, lúc đặt hàng |
+| 6 | `region_late_risk *` | Bang của khách trễ nhiều hay ít hơn mức chung của sàn | `order_id` | `orders` | `null` | Có, theo lịch sử của bang |
+| 7 | `days_to_promise_at_handover *` | Số ngày còn lại tới ngày hẹn khi bàn giao vận chuyển | `order_id` | `orders` | `null` | Có, lúc bàn giao |
+| 8 | `product_recent_orders` | Số đơn trong 28 ngày gần nhất | `product_id` | `orders`, `order_items` | 0 | Có, thấp hơn thực tế nếu bán dưới 28 ngày |
+| 9 | `product_growth *` | Món bán chạy đang tăng, giữ nhịp hay chậm lại | `product_id` | `orders`, `order_items` | `null` | Hạn chế, cần nền 8 tuần |
+| 10 | `category_growth` | Thị phần của ngành đang tăng hay giảm | Ngành, gắn vào `product_id` | `orders`, `order_items`, `products` | `null` | Có, theo ngành |
+| 11 | `category_season *` | Dịp lễ mà ngành bán tăng rõ | Ngành, gắn vào `product_id` | `orders`, `order_items`, `products` | `null` | Có, theo ngành |
+| 12 | `product_early_bad_reviews *` | Số đánh giá 1–2★ trong 10 đánh giá đầu | `product_id` | `orders`, `order_items`, `order_reviews` | `null` | Không, cần đủ 10 đánh giá |
+| 13 | `seller_order_drop` | Mức giảm số đơn 30 ngày gần nhất so với 60 ngày trước | `seller_id` | `orders`, `order_items` | `null` | Hạn chế, cần 90 ngày lịch sử |
+| 14 | `seller_first_30d_orders` | Số đơn trong 30 ngày đầu bán hàng | `seller_id` | `orders`, `order_items` | Không có dòng | Có, số tạm tính nếu dưới 30 ngày |
+| 15 | `seller_prior_bad_rate *` | Tỷ lệ đơn bị 1–2★ của người bán | `seller_id` | `orders`, `order_items`, `order_reviews` | `null` | Không, cần đủ 10 đánh giá |
+
+Khách chưa mua lần nào không có dòng trong `customer_signals`, vì Olist chỉ ghi nhận khách đã đặt hàng. Khi được hỏi về nhóm này, agent phải từ chối, không trả về `0`.
+
+### Bằng chứng thống kê
+
 > **Lưu ý chống trộn target:** Các cột AUC dưới đây đo trên **những target khác nhau** (độ bền lặp lại, rủi ro `1–2★`/giao trễ, động lượng SP/ngành, suy giảm/ngưng bán của shop), **không so sánh trực tiếp AUC giữa các dòng khác target**. Luôn đọc kèm **target, cỡ mẫu/tỷ lệ nền và chênh lệch/Lift**.
 
 | # | Signal (`snake_case`) | Profiling | Target kiểm chứng | Bằng chứng & Chênh lệch / Lift (`as_of_date = 2018-08-31`) | AUC `2017 / 2018` |
@@ -78,8 +104,8 @@ Tổng tiền khách đã mua. **Dùng để:** ưu tiên khách chi nhiều (ph
 | Định nghĩa | Tổng `order_items.price` của các đơn đã giao hợp lệ (`<= as_of_date`), **không gồm phí ship và không phải lợi nhuận (không có COGS)** |
 | Giá trị | Số tiền BRL, `decimal(12,2)` |
 | Granularity | `customer_unique_id` |
-| Nguồn (Silver) | `orders.items_price_total`, `orders.order_delivered_customer_date` *(Silver/Gold: `order_delivered_ts`)* |
-| SQL | `CUSTOMER_SQL` trong `src/pipeline/gold_signals.py` |
+| Nguồn (Silver) | `orders.items_price_total`, `orders.order_delivered_ts`, `orders.order_status`, `orders.order_purchase_ts` |
+| SQL | `COALESCE(SUM(CASE WHEN delivered_ts IS NOT NULL THEN items_price_total END), 0)`. Câu đầy đủ: `CUSTOMER_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | `0`: `1,664` khách chưa có đơn giao tính đến ngày mốc |
 | Đối tượng mới | Có, từ đơn đầu đã giao |
 | Kiểm tra leak | Đơn giao sau ngày mốc không tính, dù `order_status == 'delivered'` (59 đơn) |
@@ -97,8 +123,8 @@ Khách hay mua nhóm ngành nào. **Dùng để:** gợi ý món cùng ngành kh
 | Định nghĩa | Nhóm ngành có nhiều lần mua thực nhất (các đơn cách nhau `<= 24 giờ` là một lần; hoà → lần gần nhất). Ngành của đơn là ngành của món đắt nhất, theo bảng ánh xạ **12 nhóm ngành** NB03; loại `'unknown'` khi chọn ngành ưu tiên nếu khách có đơn biết danh mục (nếu tất cả đều thiếu danh mục thì trả `'unknown'`) |
 | Giá trị | `home_appliances`, `home_furniture`, `electronics_tech`, `health_beauty`, `fashion_accessories`, `sports_leisure`, `toys_baby_gifts`, `garden_construction_tools`, `auto`, `books_stationery_media`, `pet_shop`, `food_drinks`, `other` (`market_place`), `unknown` |
 | Granularity | `customer_unique_id` |
-| Nguồn (Silver) | `order_items.price`, `products.product_category_name_en`, `products.is_category_missing` |
-| SQL | `CUSTOMER_SQL` trong `src/pipeline/gold_signals.py` |
+| Nguồn (Silver) | `order_items.price`, `order_items.product_id`, `products.product_category_name_en`, `orders.order_purchase_ts` |
+| SQL | `max_by(sector, struct(sector <> 'unknown', n, last_ts, sector))` (`n` là số lần mua thực của khách trong ngành). Câu đầy đủ: `CUSTOMER_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | `unknown` nếu toàn bộ sản phẩm khách mua bị thiếu danh mục (`610` SP, `1.41%` đơn, `1.30%` GMV) |
 | Đối tượng mới | Có, từ đơn đầu |
 | Kiểm tra leak | Chỉ đơn mua đến hết ngày mốc; gộp `purchase_group_id <= 24h` khi đo độ bền lặp lại; bảng ánh xạ ngành cố định |
@@ -116,8 +142,8 @@ Khách thích trả góp dài/ngắn hay trả một lần. **Dùng để:** ch�
 | Định nghĩa | Cách trả của nhiều đơn nhất (hoà → đơn gần nhất). Cột phụ `last_monthly_payment`: tính **`SUM(order_payments.payment_value) / MAX(order_payments.payment_installments)` trên riêng các dòng `payment_type = 'credit_card'`** (**không** dùng `orders.payment_total` vì trộn voucher/boleto) |
 | Giá trị | `cc_6plus` (thẻ, `>= 6` kỳ), `cc_2_5x` (thẻ, `2–5` kỳ), `cc_1x` (thẻ, `1` kỳ), `boleto`, `other` |
 | Granularity | `customer_unique_id` |
-| Nguồn (Silver) | `order_payments.payment_type`, `order_payments.payment_value`, `order_payments.payment_installments`, `orders.primary_payment_type`, `orders.max_installments` |
-| SQL | `CUSTOMER_SQL` trong `src/pipeline/gold_signals.py` |
+| Nguồn (Silver) | `orders.primary_payment_type`, `orders.max_installments`, `orders.order_purchase_ts`; cột phụ: `order_payments.payment_type`, `order_payments.payment_value`, `order_payments.payment_installments` |
+| SQL | `max_by(pay_style, struct(n, last_ts, pay_style))` (`n` là số đơn theo từng cách trả). Câu đầy đủ: `CUSTOMER_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | `other` nếu không trả bằng thẻ hoặc boleto; 80 đơn thiếu `payment_sequential = 1` lấy bằng `ROW_NUMBER()` |
 | Đối tượng mới | Có, từ đơn đầu |
 | Kiểm tra leak | Chỉ đơn mua đến hết ngày mốc; gộp `purchase_group_id <= 24h` khi đo độ bền lặp lại |
@@ -158,8 +184,8 @@ Dùng để tra cứu khi cần xem khách **chưa giao/đã huỷ nhưng đã c
 | Định nghĩa | Máy trạng thái theo đơn gần nhất (không đo AUC). Giao trễ chỉ tính khi `delivery_delay_days.notna() & ~has_timestamp_anomaly` |
 | Giá trị | `needs_care`, `wait`, `ready_to_reoffer`, `dormant` |
 | Granularity | `customer_unique_id` |
-| Nguồn (Silver) | `orders.order_delivered_customer_date` (`order_delivered_ts`), `orders.delivery_delay_days`, `orders.has_timestamp_anomaly`, `orders.is_delivered_late`, `order_reviews.review_score`, `order_reviews.review_answer_ts` |
-| SQL | `CUSTOMER_SQL` trong `src/pipeline/gold_signals.py` |
+| Nguồn (Silver) | `orders.order_purchase_ts`, `orders.order_delivered_ts`, `orders.delivery_delay_days`, `orders.has_timestamp_anomaly`, `order_reviews.review_score`, `order_reviews.review_answer_ts`, `order_reviews.has_review_before_purchase` |
+| SQL | `CASE WHEN delivered_ts IS NULL THEN 'wait' WHEN has_problem AND days_since <= 60 THEN 'needs_care' WHEN days_since < 14 THEN 'wait' WHEN days_since <= 60 THEN 'ready_to_reoffer' ELSE 'dormant' END` (`has_problem` là đơn gần nhất giao trễ hoặc bị `1–2★`). Câu đầy đủ: `CUSTOMER_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | `wait` nếu chưa nhận hàng |
 | Đối tượng mới | Có, ngay từ đơn đầu |
 | Kiểm tra leak | 59 đơn giao sau `31/08/2018` coi là chưa giao; chỉ lấy đánh giá `review_answer_ts <= as_of_date`, bỏ `has_review_before_purchase` |
@@ -184,7 +210,7 @@ Dùng để tra cứu khi cần xem khách **chưa giao/đã huỷ nhưng đã c
 | Giá trị | `1_item`, `multi_item_same_seller`, `multi_seller` |
 | Granularity | `order_id` |
 | Nguồn (Silver) | `orders.distinct_seller_count`, `orders.item_count` |
-| SQL | `ORDER_SQL` trong `src/pipeline/gold_signals.py` |
+| SQL | `CASE WHEN distinct_seller_count >= 2 THEN 'multi_seller' WHEN item_count >= 2 THEN 'multi_item_same_seller' ELSE '1_item' END`. Câu đầy đủ: `ORDER_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | Không xảy ra (đơn 0 món bị loại khỏi Gold) |
 | Đối tượng mới | Có, ngay lúc đặt hàng |
 | Kiểm tra leak | Biết ngay tại thời điểm đặt hàng |
@@ -202,8 +228,8 @@ Rủi ro giao trễ theo bang của khách. **Dùng để:** cộng biên dự p
 | Định nghĩa | Tỷ lệ trễ mở rộng (EB `m = 20`) của bang khách trước tháng đặt hàng (cột phụ `region_late_rate_prior`). Cao hơn tỷ lệ trễ chung của sàn cùng thời điểm là `high_risk`, còn lại là `low_risk`. **Bắt buộc lọc `delivery_delay_days.notna() & ~has_timestamp_anomaly`** |
 | Giá trị | `high_risk`, `low_risk` |
 | Granularity | `order_id` |
-| Nguồn (Silver) | `orders.customer_state`, `orders.delivery_delay_days`, `orders.has_timestamp_anomaly`, `orders.is_delivered_late` |
-| SQL | `ORDER_SQL` trong `src/pipeline/gold_signals.py` |
+| Nguồn (Silver) | `orders.customer_state`, `orders.order_purchase_ts`, `orders.order_delivered_ts`, `orders.delivery_delay_days`, `orders.has_timestamp_anomaly` |
+| SQL | `CASE WHEN (n_late + 20 * san.rate) / (n + 20) > san.rate THEN 'high_risk' WHEN san.rate IS NOT NULL THEN 'low_risk' END` (`n_late`, `n` là số đơn trễ và số đơn đã giao của bang trước tháng đặt hàng; `san.rate` là tỷ lệ trễ chung của sàn). Câu đầy đủ: `ORDER_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | Bang ít đơn được kéo về tỷ lệ chung. `null` khi toàn sàn chưa có đủ `500` đơn đã giao trước đó (`2,505` đơn đầu 2017) |
 | Đối tượng mới | Có, dùng lịch sử của bang |
 | Kiểm tra leak | Chỉ dùng đơn đã giao và không anomaly **trước ngày 1** của tháng đặt hàng |
@@ -222,7 +248,7 @@ Số ngày còn lại tới hạn hẹn khi bàn giao hãng vận chuyển. **D�
 | Giá trị | Số ngày, `int` (có thể âm) |
 | Granularity | `order_id` |
 | Nguồn (Silver) | `orders.order_estimated_ts`, `orders.order_carrier_ts`, `orders.has_timestamp_anomaly` |
-| SQL | `ORDER_SQL` trong `src/pipeline/gold_signals.py` |
+| SQL | `CASE WHEN NOT has_timestamp_anomaly THEN datediff(CAST(order_estimated_ts AS DATE), CAST(carrier_ts AS DATE)) END`. Câu đầy đủ: `ORDER_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | `null` nếu chưa bàn giao hoặc có `has_timestamp_anomaly` (847 đơn) |
 | Đối tượng mới | Có, ngay khi bàn giao |
 | Kiểm tra leak | Biết ngay lúc bàn giao; nếu bàn giao sau ngày mốc thì `null` |
@@ -246,8 +272,8 @@ Số đơn sản phẩm trong 28 ngày gần nhất. **Dùng để:** chọn s�
 | Định nghĩa | Số đơn khác nhau có `product_id` trong 28 ngày tính đến `as_of_date`. `>= 10`: hot, `5–9`: steady |
 | Giá trị | Số đơn, `int` |
 | Granularity | `product_id` |
-| Nguồn (Silver) | `order_items.product_id`, `orders.order_purchase_ts` |
-| SQL | `PRODUCT_SQL` trong `src/pipeline/gold_signals.py` |
+| Nguồn (Silver) | `order_items.product_id`, `order_items.order_id`, `orders.order_purchase_ts` |
+| SQL | `COUNT(CASE WHEN ts >= t0 - INTERVAL 28 DAYS THEN 1 END)` (`t0` là đầu ngày sau ngày mốc). Câu đầy đủ: `PRODUCT_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | `0` nếu không có đơn trong 28 ngày |
 | Đối tượng mới | Có (SP lên sàn `< 28` ngày có giá trị thấp hơn thực tế) |
 | Kiểm tra leak | Chỉ đơn mua đến hết ngày mốc |
@@ -265,8 +291,8 @@ Tốc độ tăng giảm của sản phẩm trong nhóm bán chạy. **Dùng đ�
 | Định nghĩa | `recent_4w / (prior_8w_avg_4w + 0.5)` trên nhóm top 5% số đơn. Từ P75 là `surging`, đến P25 là `cooling`, còn lại là `steady` (`50` / `59` / `90` SP tại `31/08/2018`) |
 | Giá trị | `surging`, `steady`, `cooling` |
 | Granularity | `product_id` |
-| Nguồn (Silver) | `order_items.product_id`, `orders.order_purchase_ts` |
-| SQL | `PRODUCT_SQL` trong `src/pipeline/gold_signals.py` |
+| Nguồn (Silver) | `order_items.product_id`, `order_items.order_id`, `orders.order_purchase_ts` |
+| SQL | `CASE WHEN growth >= p75 THEN 'surging' WHEN growth <= p25 THEN 'cooling' WHEN growth IS NOT NULL THEN 'steady' END` (`growth = n28 / (base28 + 0.5)`; `p25`, `p75` lấy trong nhóm top 5%). Câu đầy đủ: `PRODUCT_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | `null` nếu ngoài nhóm top 5% được xét (`199` SP top 5% tại `31/08/2018`) |
 | Đối tượng mới | Hạn chế (chủ yếu đo trên SP có nền bán trong 8 tuần trước) |
 | Kiểm tra leak | Chỉ đơn mua đến hết ngày mốc |
@@ -284,8 +310,8 @@ Tốc độ tăng giảm của sản phẩm trong nhóm bán chạy. **Dùng đ�
 | Định nghĩa | Thị phần **4 tuần gần nhất** chia trung bình 4 tuần của **8 tuần trước** (chỉ xét danh mục nền `>= 20` đơn/4w — `34` danh mục); từ P75 là `growing`, đến P25 là `declining` (`9` / `9` danh mục, `16` danh mục `stable`). Không tính sản phẩm thiếu danh mục |
 | Giá trị | `growing`, `stable`, `declining` |
 | Granularity | `category_en`, gắn vào từng `product_id` |
-| Nguồn (Silver) | `products.product_category_name_en`, `products.is_category_missing`, `orders.order_purchase_ts` |
-| SQL | `PRODUCT_SQL` trong `src/pipeline/gold_signals.py` |
+| Nguồn (Silver) | `products.product_category_name_en`, `order_items.product_id`, `orders.order_purchase_ts` |
+| SQL | `CASE WHEN ratio >= p75 THEN 'growing' WHEN ratio <= p25 THEN 'declining' WHEN ratio IS NOT NULL THEN 'stable' END` (`ratio` là thị phần 4 tuần gần nhất chia thị phần 8 tuần trước). Câu đầy đủ: `PRODUCT_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | `null` với danh mục nền `< 20` đơn/4w hoặc sản phẩm thiếu danh mục (`is_category_missing`) |
 | Đối tượng mới | Có, lấy theo danh mục |
 | Kiểm tra leak | Chỉ đơn mua đến hết ngày mốc |
@@ -304,8 +330,8 @@ Nhịp mùa vụ theo dịp lễ Brazil. **Dùng để:** lên lịch chiến d�
 | Kết quả tại `31/08/2018` | `valentines_br`: perfumery · `childrens_day`: toys, sports_leisure · `christmas`: toys, auto, perfumery, watches_gifts · `black_friday`: consoles_games, garden_tools, toys, bed_bath_table, fashion_bags_accessories |
 | Giá trị | Danh sách dịp cách nhau dấu phẩy: `valentines_br`, `mothers_day`, `fathers_day`, `childrens_day`, `black_friday`, `christmas` |
 | Granularity | `category_en`, gắn vào từng `product_id` |
-| Nguồn (Silver) | `products.product_category_name_en`, `products.is_category_missing`, `orders.order_purchase_ts` |
-| SQL | `PRODUCT_SQL` trong `src/pipeline/gold_signals.py` |
+| Nguồn (Silver) | `products.product_category_name_en`, `order_items.product_id`, `orders.order_purchase_ts` |
+| SQL | `concat_ws(',', sort_array(collect_list(event)))` (`event` là các dịp đạt ngưỡng ở mục Định nghĩa). Câu đầy đủ: `PRODUCT_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | `null` nếu không có dịp nào đạt mốc hoặc `is_category_missing` |
 | Đối tượng mới | Có, lấy theo danh mục |
 | Kiểm tra leak | Chỉ xét dịp lễ đã qua tính đến `as_of_date`; phần đối chiếu sau lễ cũng chỉ lấy đến ngày mốc |
@@ -323,8 +349,8 @@ Số đánh giá `1–2★` trong 10 đánh giá đầu tiên (đơn 1 món đú
 | Định nghĩa | Số đánh giá `1–2★` trong **đúng 10 đánh giá đầu (`n == 10`)**, chỉ tính đơn 1 món giao đúng hẹn để *giảm nhiễu giao trễ* (không khẳng định nhân quả loại sạch mọi lỗi vận hành). **Bắt buộc lọc `delivery_delay_days.notna() & ~has_timestamp_anomaly`** |
 | Giá trị | `0–10`, `int` (`>= 3` là cờ cần rà soát) |
 | Granularity | `product_id` |
-| Nguồn (Silver) | `order_reviews.review_score`, `order_reviews.review_answer_ts`, `orders.item_count`, `orders.delivery_delay_days`, `orders.has_timestamp_anomaly`, `orders.is_delivered_late` |
-| SQL | `PRODUCT_SQL` trong `src/pipeline/gold_signals.py` |
+| Nguồn (Silver) | `order_items.product_id`, `order_reviews.review_score`, `order_reviews.review_answer_ts`, `order_reviews.has_review_before_purchase`, `orders.item_count`, `orders.order_delivered_ts`, `orders.delivery_delay_days`, `orders.has_timestamp_anomaly` |
+| SQL | `SUM(is_bad) ... WHERE k <= 10 GROUP BY product_id HAVING COUNT(*) = 10` (`k` là thứ tự đánh giá theo `review_answer_ts`). Câu đầy đủ: `PRODUCT_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | `null` nếu sản phẩm chưa đủ 10 đánh giá hợp lệ (`1,249` SP đủ) |
 | Đối tượng mới | Không, cần đủ 10 đánh giá đầu để chốt tín hiệu |
 | Kiểm tra leak | Cả đơn đánh giá và đơn kiểm tra về sau phải nằm đúng trật tự thời gian (`order_purchase_ts > t10_answer`), tất cả `<= as_of_date`, bỏ `has_review_before_purchase` |
@@ -340,7 +366,7 @@ Số đánh giá `1–2★` trong 10 đánh giá đầu tiên (đơn 1 món đú
 
 Mức sụt giảm đơn hàng của shop có nền ổn định. **Dùng để:** đưa vào danh sách Sales liên hệ can thiệp ngay khi sụt `>= 50%`.
 
-**Dẫn chứng (target mất `>= 50%` đơn sau 3 tháng):** Shop nền `>= 5` đơn/tháng sụt `>= 50%` có **`66.39%`** mất nửa đơn sau 3 tháng (chỉ giữ `42.30%` doanh thu nền) vs **`22.26%`** nhóm ổn định. AUC: **`0.7728 / 0.7603`** (doanh thu: `0.7576 / 0.7335`; lưu ý một phần AUC cao do mức nền nằm cả ở signal lẫn target, tách riêng nền còn `~0.70`). `31/08/2018`: **`71`** shop sụt, trong đó `3` shop mới (NB03 đếm theo tháng lịch ra `69`, theo 28 ngày ra `67`).
+**Dẫn chứng (target mất `>= 50%` đơn sau 3 tháng):** Shop nền `>= 5` đơn/tháng sụt `>= 50%` có **`66.39%`** mất nửa đơn sau 3 tháng (chỉ giữ `42.30%` doanh thu nền) vs **`22.26%`** nhóm ổn định. AUC: **`0.7728 / 0.7603`** (doanh thu: `0.7576 / 0.7335`; lưu ý một phần AUC cao do mức nền nằm cả ở signal lẫn target, tách riêng nền còn `~0.70`). `31/08/2018`: **`71`** shop sụt, trong đó `6` shop dưới `90` ngày tuổi, `3` shop thuộc nhóm mới tốt ở #14 (NB03 đếm theo tháng lịch ra `69`, theo 28 ngày ra `67`).
 
 | Mục | Nội dung |
 |---|---|
@@ -348,10 +374,10 @@ Mức sụt giảm đơn hàng của shop có nền ổn định. **Dùng để:
 | Định nghĩa | `1 - (orders_30d / avg_monthly_prior_60d)` (NB03 cũng kiểm chứng `recent / prior` theo tháng lịch và cửa sổ 28d — thứ hạng tương đương). `>= 0.5` là sụt đơn, số âm là tăng |
 | Giá trị | `decimal(8,4)`, tối đa `1.0` |
 | Granularity | `seller_id` |
-| Nguồn (Silver) | `order_items.seller_id`, `orders.order_purchase_ts` |
-| SQL | `SELLER_SQL` trong `src/pipeline/gold_signals.py` |
+| Nguồn (Silver) | `order_items.seller_id`, `order_items.order_id`, `orders.order_purchase_ts` |
+| SQL | `CASE WHEN base30 >= 5 THEN 1 - n30 / base30 END` (`n30` là số đơn 30 ngày gần nhất, `base30` là số đơn của 60 ngày trước đó chia 2). Câu đầy đủ: `SELLER_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | `null` nếu mức nền `< 5` đơn/tháng |
-| Đối tượng mới | Không, cần có mức nền 60 ngày |
+| Đối tượng mới | Hạn chế. Shop dưới `90` ngày tuổi chưa đủ 60 ngày nền nên mức nền bị tính thấp; code vẫn trả giá trị nếu nền `>= 5` đơn/tháng (`20` shop, trong đó `6` shop báo sụt). Đọc kèm `seller_age_days` |
 | Kiểm tra leak | Chỉ đơn mua đến hết ngày mốc |
 | Vấn đề M1 liên quan | `EDA-TIM-01-015` |
 
@@ -369,9 +395,9 @@ Số đơn trong 30 ngày đầu bán trên sàn. **Dùng để:** hỗ trợ v�
 | Định nghĩa | Số đơn trong 30 ngày kể từ đơn đầu tiên của `seller_id` trên sàn. Cột phụ `seller_age_days` = số ngày từ đơn đầu |
 | Giá trị | Số đơn, `int` |
 | Granularity | `seller_id` |
-| Nguồn (Silver) | `order_items.seller_id`, `orders.order_purchase_ts` |
-| SQL | `SELLER_SQL` trong `src/pipeline/gold_signals.py` |
-| Khi chưa có dữ liệu | Shop chưa từng có đơn không có trong bảng (`EDA-REL-02`) |
+| Nguồn (Silver) | `order_items.seller_id`, `order_items.order_id`, `orders.order_purchase_ts` |
+| SQL | `COUNT(CASE WHEN ts < first_ts + INTERVAL 30 DAYS THEN 1 END)` (`first_ts` là thời điểm đơn đầu tiên). Câu đầy đủ: `SELLER_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
+| Khi chưa có dữ liệu | Shop chưa từng có đơn không có trong bảng (`EDA-REL-02-089`) |
 | Đối tượng mới | Có; `seller_age_days < 30` là số tạm tính; cột phụ `is_first_order_left_censored` đánh dấu shop có đơn đầu trong `2017-01` (`226` shop), loại ra khi tính tỷ lệ ngưng bán |
 | Kiểm tra leak | Chỉ đơn mua đến hết ngày mốc |
 | Vấn đề M1 liên quan | `EDA-TIM-01-015`, `EDA-REL-02-089` |
@@ -388,8 +414,8 @@ Tỷ lệ đơn bị đánh giá `1–2★` trong lịch sử của người bá
 | Định nghĩa | Số đơn `1–2★` chia tổng đơn có đánh giá hợp lệ của shop ở độ hạt `(seller_id, order_id)` (**mọi đơn hợp lệ**, kèm lưu ý đơn nhiều shop chịu nhiễu review cấp đơn). Ngưỡng cảnh báo `>= 0.20` |
 | Giá trị | `0–1`, `decimal(5,4)` |
 | Granularity | `seller_id` |
-| Nguồn (Silver) | `order_items.seller_id`, `order_reviews.review_score`, `order_reviews.review_answer_ts` |
-| SQL | `SELLER_SQL` trong `src/pipeline/gold_signals.py` |
+| Nguồn (Silver) | `order_items.seller_id`, `order_items.order_id`, `order_reviews.review_score`, `order_reviews.review_answer_ts`, `order_reviews.has_review_before_purchase` |
+| SQL | `AVG(is_bad) ... GROUP BY seller_id HAVING COUNT(*) >= 10` (`is_bad = 1` khi đánh giá của đơn là `1–2★`). Câu đầy đủ: `SELLER_SQL` trong [gold_signals.py](../../src/pipeline/gold_signals.py) |
 | Khi chưa có dữ liệu | `null` nếu có `< 10` đánh giá hợp lệ |
 | Đối tượng mới | Không, cần đủ 10 đánh giá |
 | Kiểm tra leak | Chỉ đánh giá `review_answer_ts <= as_of_date` (và `<= order_purchase_ts` khi đo OOT), bỏ `has_review_before_purchase` |
