@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import logging
 import os
 import sys
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import datetime, timezone
 from typing import Any
 
 _LOG_FORMAT = "%(asctime)s %(levelname)-7s [%(short_name)s] %(message)s"
 _DATE_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+_LOG_CONTEXT: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
+    "_LOG_CONTEXT",
+    default={},
+)
+_JSON_CORE_KEYS: frozenset[str] = frozenset({"ts", "level", "logger", "msg", "exc"})
 
 _NOISY_LOGGERS: tuple[str, ...] = (
     "py4j",
@@ -81,6 +88,23 @@ class PrettyConsoleFormatter(logging.Formatter):
         return line
 
 
+def get_log_context() -> dict[str, Any]:
+    """Return a shallow copy of the current structured logging context."""
+    return dict(_LOG_CONTEXT.get())
+
+
+@contextlib.contextmanager
+def bind_log_context(**fields: Any) -> Iterator[None]:
+    """Bind structured key-value fields into the current context for JSON log output."""
+    merged = dict(_LOG_CONTEXT.get())
+    merged.update(fields)
+    token = _LOG_CONTEXT.set(merged)
+    try:
+        yield
+    finally:
+        _LOG_CONTEXT.reset(token)
+
+
 class JsonLogFormatter(logging.Formatter):
     """Single-line UTC JSON-lines formatter for production log collectors (ELK/Loki/CloudWatch)."""
 
@@ -97,6 +121,16 @@ class JsonLogFormatter(logging.Formatter):
         }
         if record.exc_info:
             payload["exc"] = self.formatException(record.exc_info)
+
+        extra_fields: dict[str, Any] = get_log_context()
+        record_fields = getattr(record, "fields", None)
+        if isinstance(record_fields, dict):
+            extra_fields.update(record_fields)
+
+        for key, value in extra_fields.items():
+            if key not in _JSON_CORE_KEYS:
+                payload[key] = value
+
         return json.dumps(payload, ensure_ascii=False)
 
 

@@ -12,9 +12,34 @@ from src.common.config import Settings
 from src.pipeline.bronze_ingest import (
     CORRUPT_RECORD_COLUMN,
     RAW_TABLES,
+    build_bronze_dq_checks,
     run_bronze_batch,
     run_bronze_stream,
 )
+
+
+def test_build_bronze_dq_checks_clean_corrupt_and_empty() -> None:
+    checks = build_bronze_dq_checks(
+        row_counts={"orders": 100, "customers": 50, "sellers": 0},
+        corrupt_counts={"orders": 2, "customers": 0},
+    )
+    assert len(checks) == 6
+    by_key = {(str(c["target_table"]), str(c["rule_name"])): c for c in checks}
+
+    assert by_key[("bronze.orders", "non_empty_bronze")]["passed"] is True
+    assert by_key[("bronze.orders", "non_empty_bronze")]["failed_row_count"] == 0
+    assert by_key[("bronze.orders", "bronze_corrupt_records")]["passed"] is False
+    assert by_key[("bronze.orders", "bronze_corrupt_records")]["failed_row_count"] == 2
+    assert by_key[("bronze.orders", "bronze_corrupt_records")]["severity"] == "P0"
+
+    assert by_key[("bronze.customers", "non_empty_bronze")]["passed"] is True
+    assert by_key[("bronze.customers", "bronze_corrupt_records")]["passed"] is True
+    assert by_key[("bronze.customers", "bronze_corrupt_records")]["failed_row_count"] == 0
+
+    assert by_key[("bronze.sellers", "non_empty_bronze")]["passed"] is False
+    assert by_key[("bronze.sellers", "non_empty_bronze")]["failed_row_count"] == 1
+    assert by_key[("bronze.sellers", "bronze_corrupt_records")]["passed"] is True
+    assert by_key[("bronze.sellers", "bronze_corrupt_records")]["failed_row_count"] == 0
 
 
 def _write_corrupt_sellers_landing(landing_dir: Path) -> None:
@@ -169,6 +194,7 @@ def test_run_bronze_batch_allow_corrupt_captures_corrupt_record(
     expected_counts = _write_all_raw_csvs(raw_dir, include_corrupt=True)
     settings = make_settings()
 
+    corrupt_counts: dict[str, int] = {}
     counts = run_bronze_batch(
         spark=spark,
         input_dir=raw_dir,
@@ -178,8 +204,11 @@ def test_run_bronze_batch_allow_corrupt_captures_corrupt_record(
         run_id="test_run_allow_corrupt",
         output_dir=output_dir,
         fail_on_corrupt=False,
+        corrupt_counts_out=corrupt_counts,
     )
     assert counts == expected_counts
+    assert corrupt_counts["orders"] == 1
+    assert corrupt_counts["customers"] == 0
 
     orders_df = spark.read.parquet(str(output_dir / "test_v1" / "orders"))
     _assert_corrupt_capture(orders_df, "order_id", "o1")
@@ -365,7 +394,14 @@ def test_run_all_main_fails_on_corrupt_by_default(
 
     with pytest.raises(ValueError, match="corrupt CSV record"):
         run_all.main(
-            ["--skip-migrate", "--input-dir", str(raw_dir), "--dataset-version", "test_v1"]
+            [
+                "--skip-migrate",
+                "--skip-dq-log",
+                "--input-dir",
+                str(raw_dir),
+                "--dataset-version",
+                "test_v1",
+            ]
         )
 
     assert not (output_dir / "test_v1" / "orders").exists()

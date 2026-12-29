@@ -75,13 +75,14 @@ def start_silver_dq_run(
     dataset_version: str,
     settings: Settings,
     ingest_mode: str = "silver_batch",
+    as_of_date: str | None = None,
 ) -> None:
     """Record a RUNNING row in `dq.pipeline_runs` before Silver transforms begin."""
     start_pipeline_run(
         run_id=run_id,
         dataset_version=dataset_version,
         ingest_mode=ingest_mode,
-        as_of_date=settings.as_of_date,
+        as_of_date=as_of_date or settings.as_of_date,
         settings=settings,
     )
 
@@ -90,25 +91,44 @@ def complete_silver_dq_run(
     report: SilverRunReport,
     settings: Settings,
 ) -> int:
-    """Persist all Silver DQ checks and mark the run SUCCESS in a single transaction."""
+    """Persist all Silver DQ checks and mark the run SUCCESS or WARN in a single transaction."""
     all_checks, orders_cnt, customers_cnt = _collect_dq_summary(report.tables)
+    p0_failed = sum(1 for c in all_checks if c["severity"] == "P0" and not c["passed"])
+    if p0_failed > 0:
+        status = "WARN"
+        notes = (
+            f"Silver completed with {p0_failed} failed P0 quarantine check(s) "
+            f"in {report.total_elapsed_s:.2f}s ({len(all_checks)} DQ checks logged)."
+        )
+    else:
+        status = "SUCCESS"
+        notes = (
+            f"Silver completed in {report.total_elapsed_s:.2f}s "
+            f"({len(all_checks)} DQ checks logged)."
+        )
+
     checks_written = complete_pipeline_run(
         run_id=report.run_id,
-        status="SUCCESS",
+        status=status,
         checks=all_checks,
         orders_count=orders_cnt,
         customers_count=customers_cnt,
-        notes=(
-            f"Silver completed in {report.total_elapsed_s:.2f}s "
-            f"({len(all_checks)} DQ checks logged)."
-        ),
+        notes=notes,
         settings=settings,
     )
-    logger.info(
-        "[Silver] run_id=%s logged %d DQ check(s) to PostgreSQL.",
-        report.run_id,
-        checks_written,
-    )
+    if p0_failed > 0:
+        logger.warning(
+            "[Silver] run_id=%s logged %d DQ check(s) to PostgreSQL (status=WARN, p0_failed=%d).",
+            report.run_id,
+            checks_written,
+            p0_failed,
+        )
+    else:
+        logger.info(
+            "[Silver] run_id=%s logged %d DQ check(s) to PostgreSQL.",
+            report.run_id,
+            checks_written,
+        )
     return checks_written
 
 
@@ -148,6 +168,7 @@ def log_silver_dq_to_postgres(
     report: SilverRunReport,
     settings: Settings,
     ingest_mode: str = "silver_batch",
+    as_of_date: str | None = None,
 ) -> int:
     """Persist Silver run metadata and per-table DQ checks to PostgreSQL `dq.*` tables."""
     start_silver_dq_run(
@@ -155,6 +176,7 @@ def log_silver_dq_to_postgres(
         dataset_version=report.dataset_version,
         settings=settings,
         ingest_mode=ingest_mode,
+        as_of_date=as_of_date,
     )
     try:
         return complete_silver_dq_run(report, settings=settings)

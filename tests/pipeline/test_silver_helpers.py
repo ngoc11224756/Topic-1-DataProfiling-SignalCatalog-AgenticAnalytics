@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -9,6 +10,12 @@ from typing import Any
 import pytest
 
 from src.common.config import Settings
+from src.common.logging_utils import (
+    JsonLogFormatter,
+    PrettyConsoleFormatter,
+    bind_log_context,
+    get_log_context,
+)
 from src.pipeline import run_all, silver_clean
 from src.pipeline.silver import (
     BRAZIL_LAT_MAX,
@@ -233,9 +240,79 @@ def test_silver_dq_checks_and_lifecycle(
 
     assert log_silver_dq_to_postgres(report, settings=cfg) == 5
     assert len(recorded_starts) == 1
-    assert recorded_completions[0]["status"] == "SUCCESS"
+    assert recorded_starts[0]["as_of_date"] == cfg.as_of_date
+    assert recorded_completions[0]["status"] == "WARN"
+    assert "2 failed P0 quarantine check(s)" in recorded_completions[0]["notes"]
     assert recorded_completions[0]["orders_count"] == 7
     assert len(recorded_completions[0]["checks"]) == 5
+
+    clean_stats = SilverTableStats("orders", 10, 0, 0, 0, 10, 0, 0, 0, 0.8)
+    clean_report = SilverRunReport(
+        run_id="silver_test_02",
+        dataset_version="test_v1",
+        bronze_base_uri="file:///tmp/bronze",
+        silver_base_uri="file:///tmp/silver",
+        tables={"orders": clean_stats},
+        total_elapsed_s=1.1,
+    )
+    assert log_silver_dq_to_postgres(clean_report, settings=cfg, as_of_date="2018-06-30") == 5
+    assert len(recorded_starts) == 2
+    assert recorded_starts[1]["as_of_date"] == "2018-06-30"
+    assert recorded_completions[1]["status"] == "SUCCESS"
+    assert "failed P0" not in recorded_completions[1]["notes"]
+    assert recorded_completions[1]["orders_count"] == 10
+
+
+def test_bind_log_context_and_json_formatter() -> None:
+    assert get_log_context() == {}
+    json_fmt = JsonLogFormatter()
+    pretty_fmt = PrettyConsoleFormatter(use_color=False)
+
+    with bind_log_context(
+        run_id="run_outer",
+        stage="silver",
+        ts="override_ts",
+        level="FAKE",
+        logger="fake.logger",
+        msg="fake_msg",
+        exc="fake_exc",
+    ):
+        assert get_log_context()["run_id"] == "run_outer"
+
+        rec = logging.LogRecord(
+            name="src.pipeline.silver.runner",
+            level=logging.INFO,
+            pathname=__file__,
+            lineno=1,
+            msg="hello %s",
+            args=("world",),
+            exc_info=None,
+        )
+        rec.fields = {"table": "orders", "stage": "silver_inner", "msg": "blocked"}
+
+        parsed = json.loads(json_fmt.format(rec))
+        assert parsed["level"] == "INFO"
+        assert parsed["logger"] == "src.pipeline.silver.runner"
+        assert parsed["msg"] == "hello world"
+        assert parsed["ts"] != "override_ts"
+        assert "exc" not in parsed
+        assert parsed["run_id"] == "run_outer"
+        assert parsed["stage"] == "silver_inner"
+        assert parsed["table"] == "orders"
+
+        pretty_line = pretty_fmt.format(rec)
+        assert pretty_line.endswith(" INFO    [silver.runner] hello world")
+        assert "run_outer" not in pretty_line
+
+        with bind_log_context(run_id="run_nested", dataset_version="v2"):
+            assert get_log_context()["run_id"] == "run_nested"
+            assert get_log_context()["dataset_version"] == "v2"
+
+        restored = get_log_context()
+        assert restored["run_id"] == "run_outer"
+        assert "dataset_version" not in restored
+
+    assert get_log_context() == {}
 
 
 def test_fail_silver_dq_run_records_partial_checks_and_never_masks_error(
@@ -295,6 +372,11 @@ def test_run_all_and_silver_cli_parse_args(
     assert default_args.on_corrupt == "quarantine"
     assert default_args.fail_on_corrupt is True
     assert default_args.skip_dq_log is False
+    assert default_args.skip_location_ref is False
+
+    gold_args = run_all.parse_args(["--stage", "gold", "--skip-location-ref"])
+    assert gold_args.stage == "gold"
+    assert gold_args.skip_location_ref is True
 
     allow_args = run_all.parse_args(["--stage", "bronze-silver", "--allow-corrupt"])
     assert allow_args.stage == "bronze-silver"

@@ -494,7 +494,11 @@ def test_normalize_city_py_matches_pyspark_normalize_city(spark: Any) -> None:
         assert py_val == expected == row["city_norm"]
 
 
-def test_build_city_ref_from_spark_matches_dataframes(spark: Any, tmp_path: Path) -> None:
+def test_build_city_ref_from_spark_matches_dataframes(
+    spark: Any,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     from pyspark.sql.types import BooleanType, StringType, StructField, StructType
 
     silver_dir = tmp_path / "silver"
@@ -577,7 +581,13 @@ def test_build_city_ref_from_spark_matches_dataframes(spark: Any, tmp_path: Path
     customers_df = pd.DataFrame(customer_rows, columns=customer_cols)
     sellers_df = pd.DataFrame(seller_rows, columns=seller_cols)
 
-    spark_cities = build_city_ref_from_spark(spark, str(customers_dir), str(sellers_dir))
+    with caplog.at_level(logging.WARNING, logger="src.pipeline.location_ref"):
+        spark_cities = build_city_ref_from_spark(
+            spark,
+            str(customers_dir),
+            str(sellers_dir),
+            run_id="loc_run_01",
+        )
     df_cities = build_city_ref_from_dataframes(customers_df, sellers_df)
     local_cities = build_city_ref_from_local_parquet(silver_dir)
 
@@ -593,3 +603,17 @@ def test_build_city_ref_from_spark_matches_dataframes(spark: Any, tmp_path: Path
     assert spark_cities == expected
     assert df_cities == expected
     assert local_cities == expected
+
+    warnings = [rec.getMessage() for rec in caplog.records if rec.levelno == logging.WARNING]
+    assert any("run_id=loc_run_01 table=customers skipped 2 row(s)" in msg for msg in warnings)
+    assert any("run_id=loc_run_01 table=sellers skipped 1 row(s)" in msg for msg in warnings)
+
+    empty_cust_dir = tmp_path / "empty_silver" / "customers"
+    empty_sell_dir = tmp_path / "empty_silver" / "sellers"
+    spark.createDataFrame([], schema=customer_schema).write.mode("overwrite").parquet(
+        str(empty_cust_dir)
+    )
+    spark.createDataFrame([], schema=seller_schema).write.mode("overwrite").parquet(
+        str(empty_sell_dir)
+    )
+    assert build_city_ref_from_spark(spark, str(empty_cust_dir), str(empty_sell_dir)) == []

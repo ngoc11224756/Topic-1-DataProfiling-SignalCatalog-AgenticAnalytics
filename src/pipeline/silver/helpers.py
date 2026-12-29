@@ -143,6 +143,24 @@ def validate_required_columns(
         )
 
 
+def _delete_uri_if_exists(spark: SparkSession, uri: str) -> None:
+    """Remove a stale Hadoop/S3A/local directory if it exists (best-effort)."""
+    try:
+        jvm = spark._jvm
+        jsc = spark._jsc
+        path = jvm.org.apache.hadoop.fs.Path(uri)
+        fs = path.getFileSystem(jsc.hadoopConfiguration())
+        if fs.exists(path):
+            fs.delete(path, True)
+            logger.info("[Silver] Cleared stale quarantine directory: %s", uri)
+    except Exception as exc:
+        logger.warning(
+            "[Silver] Unable to clear stale quarantine directory %s: %s",
+            uri,
+            exc,
+        )
+
+
 def quarantine_null_pk(
     df: DataFrame,
     table_name: str,
@@ -173,6 +191,9 @@ def quarantine_null_pk(
         )
         (null_pk_df.write.mode("overwrite").option("compression", "snappy").parquet(quarantine_uri))
         return df.filter(~null_pk_cond), null_pk_count
+    spark_session = getattr(df, "sparkSession", None)
+    if spark_session is not None:
+        _delete_uri_if_exists(spark_session, quarantine_uri)
     return df, 0
 
 
@@ -270,6 +291,8 @@ def read_bronze_clean(
                 .parquet(quarantine_uri)
             )
             df = df.filter(F.col(CORRUPT_RECORD_COLUMN).isNull())
+        else:
+            _delete_uri_if_exists(spark, quarantine_uri)
         df = df.drop(CORRUPT_RECORD_COLUMN)
 
     return df, input_rows, corrupt_rows

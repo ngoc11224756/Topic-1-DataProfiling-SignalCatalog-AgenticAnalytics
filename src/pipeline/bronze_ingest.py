@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import time
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -301,6 +302,39 @@ def _ingest_single_table(
     return table_name, row_count, corrupt_count, elapsed_s
 
 
+def build_bronze_dq_checks(
+    row_counts: Mapping[str, int],
+    corrupt_counts: Mapping[str, int],
+) -> list[dict[str, object]]:
+    """Build structured P0 DQ checks for Bronze table row counts and corrupt CSV records."""
+    checks: list[dict[str, object]] = []
+    for table, raw_rows in row_counts.items():
+        rows = int(raw_rows)
+        corrupt = int(corrupt_counts.get(table, 0))
+        target = f"bronze.{table}"
+        checks.append(
+            {
+                "rule_name": "non_empty_bronze",
+                "target_table": target,
+                "severity": "P0",
+                "passed": rows > 0,
+                "failed_row_count": 0 if rows > 0 else 1,
+                "details": f"Table has {rows} row(s).",
+            }
+        )
+        checks.append(
+            {
+                "rule_name": "bronze_corrupt_records",
+                "target_table": target,
+                "severity": "P0",
+                "passed": corrupt == 0,
+                "failed_row_count": corrupt,
+                "details": f"Captured {corrupt} corrupt CSV row(s) in {CORRUPT_RECORD_COLUMN}.",
+            }
+        )
+    return checks
+
+
 def run_bronze_batch(
     spark: SparkSession,
     input_dir: Path | None = None,
@@ -310,6 +344,7 @@ def run_bronze_batch(
     run_id: str | None = None,
     output_dir: Path | None = None,
     fail_on_corrupt: bool = True,
+    corrupt_counts_out: dict[str, int] | None = None,
 ) -> dict[str, int]:
     """Ingest all 9 Olist CSVs as raw strings into MinIO `bronze/<dataset_version>/<table>/`."""
     if max_workers < 1:
@@ -338,7 +373,7 @@ def run_bronze_batch(
     results: dict[str, int] = {}
     if max_workers == 1:
         for table_name, filename, csv_path, header_cols, target_uri in tasks:
-            _, row_count, _, _ = _ingest_single_table(
+            _, row_count, corrupt_count, _ = _ingest_single_table(
                 spark=spark,
                 table_name=table_name,
                 filename=filename,
@@ -350,6 +385,8 @@ def run_bronze_batch(
                 fail_on_corrupt=fail_on_corrupt,
             )
             results[table_name] = row_count
+            if corrupt_counts_out is not None:
+                corrupt_counts_out[table_name] = corrupt_count
     else:
         worker_count = min(max_workers, len(tasks))
         executor = ThreadPoolExecutor(max_workers=worker_count)
@@ -370,8 +407,10 @@ def run_bronze_batch(
                 for table_name, filename, csv_path, header_cols, target_uri in tasks
             ]
             for future in as_completed(futures):
-                table_name, row_count, _, _ = future.result()
+                table_name, row_count, corrupt_count, _ = future.result()
                 results[table_name] = row_count
+                if corrupt_counts_out is not None:
+                    corrupt_counts_out[table_name] = corrupt_count
         except Exception:
             spark.sparkContext.cancelJobGroup(active_run_id)
             executor.shutdown(wait=True, cancel_futures=True)

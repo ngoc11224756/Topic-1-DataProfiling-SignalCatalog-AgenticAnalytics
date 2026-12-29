@@ -35,7 +35,7 @@ from src.common.logging_utils import configure_logging, get_logger
 from src.pipeline.silver.config import resolve_layer_uri
 
 if TYPE_CHECKING:
-    from pyspark.sql import SparkSession
+    from pyspark.sql import Column, DataFrame, SparkSession
 
 logger = get_logger(__name__)
 
@@ -116,6 +116,27 @@ def _sort_city_refs(cities: Sequence[CityRef]) -> list[CityRef]:
     )
 
 
+def _build_city_refs_from_summary(merged: pd.DataFrame) -> list[CityRef]:
+    if merged.empty:
+        return []
+    cities: list[CityRef] = []
+    for row in merged.itertuples(index=False):
+        city_norm = str(row.city_norm)
+        state_code = str(row.state_code)
+        raw_city = city_norm if pd.isna(row.raw_city) else str(row.raw_city)
+        cities.append(
+            CityRef(
+                city_norm=city_norm,
+                state_code=state_code,
+                display_city=format_display_city(raw_city, city_norm, state_code),
+                customer_count=int(row.customer_count),
+                seller_count=int(row.seller_count),
+                is_capital=(city_norm, state_code) in CAPITAL_BY_KEY,
+            )
+        )
+    return _sort_city_refs(cities)
+
+
 def build_city_ref_from_dataframes(
     customers_df: pd.DataFrame,
     sellers_df: pd.DataFrame,
@@ -184,22 +205,7 @@ def build_city_ref_from_dataframes(
     else:
         merged = counts.assign(raw_city=pd.NA)
 
-    cities: list[CityRef] = []
-    for row in merged.itertuples(index=False):
-        city_norm = str(row.city_norm)
-        state_code = str(row.state_code)
-        raw_city = city_norm if pd.isna(row.raw_city) else str(row.raw_city)
-        cities.append(
-            CityRef(
-                city_norm=city_norm,
-                state_code=state_code,
-                display_city=format_display_city(raw_city, city_norm, state_code),
-                customer_count=int(row.customer_count),
-                seller_count=int(row.seller_count),
-                is_capital=(city_norm, state_code) in CAPITAL_BY_KEY,
-            )
-        )
-    return _sort_city_refs(cities)
+    return _build_city_refs_from_summary(merged)
 
 
 def build_city_ref_from_local_parquet(silver_dir: Path) -> list[CityRef]:
@@ -209,24 +215,147 @@ def build_city_ref_from_local_parquet(silver_dir: Path) -> list[CityRef]:
     return build_city_ref_from_dataframes(customers_df, sellers_df)
 
 
+def _clean_text_col(col_name: str) -> Column:
+    from pyspark.sql import functions as F
+
+    cleaned = F.trim(F.regexp_replace(F.col(col_name).cast("string"), r"[\r\n\t]+", " "))
+    return F.when(cleaned != "", cleaned)
+
+
+def _prepare_party_spark(
+    spark: SparkSession,
+    uri: str,
+    *,
+    table_name: str,
+    required: tuple[str, ...],
+    entity_col: str,
+    city_col: str,
+    city_norm_col: str,
+    state_col: str,
+    run_id: str | None = None,
+) -> DataFrame:
+    from pyspark.sql import functions as F
+
+    df = spark.read.parquet(uri)
+    _validate_columns(df.columns, table_name, required)
+
+    if "has_invalid_city" in df.columns:
+        df = df.filter(~F.coalesce(F.col("has_invalid_city").cast("boolean"), F.lit(False)))
+
+    prepared = df.select(
+        _clean_text_col(entity_col).alias("entity_id"),
+        _clean_text_col(city_col).alias("raw_city"),
+        F.lower(_clean_text_col(city_norm_col)).alias("city_norm"),
+        F.upper(_clean_text_col(state_col)).alias("state_code"),
+    ).filter(F.col("entity_id").isNotNull() & F.col("city_norm").isNotNull())
+
+    valid_states = sorted(_VALID_STATES_SET)
+    invalid_state_cond = F.col("state_code").isNull() | ~F.col("state_code").isin(valid_states)
+    invalid_state_count = int(prepared.filter(invalid_state_cond).count())
+    if invalid_state_count > 0:
+        if run_id:
+            logger.warning(
+                "[LocationRef] run_id=%s table=%s skipped %d row(s) with invalid/missing state code.",
+                run_id,
+                table_name,
+                invalid_state_count,
+            )
+        else:
+            logger.warning(
+                "[LocationRef] table=%s skipped %d row(s) with invalid/missing state code.",
+                table_name,
+                invalid_state_count,
+            )
+
+    return prepared.filter(~invalid_state_cond)
+
+
 def build_city_ref_from_spark(
     spark: SparkSession,
     customers_uri: str,
     sellers_uri: str,
+    *,
+    run_id: str | None = None,
 ) -> list[CityRef]:
-    """Read Silver `customers` and `sellers` Parquet via Spark and aggregate via pandas."""
+    """Read and aggregate Silver `customers` and `sellers` Parquet in Spark before collecting."""
+    from pyspark.sql import Window
+    from pyspark.sql import functions as F
 
-    def _read(uri: str, table_name: str, required: tuple[str, ...]) -> pd.DataFrame:
-        df = spark.read.parquet(uri)
-        _validate_columns(df.columns, table_name, required)
-        cols = (
-            [*required, "has_invalid_city"] if "has_invalid_city" in df.columns else list(required)
+    cust: DataFrame | None = None
+    sell: DataFrame | None = None
+    try:
+        cust = _prepare_party_spark(
+            spark,
+            customers_uri,
+            table_name="customers",
+            required=_CUSTOMER_REQUIRED_COLS,
+            entity_col="customer_unique_id",
+            city_col="customer_city",
+            city_norm_col="customer_city_norm",
+            state_col="customer_state",
+            run_id=run_id,
+        ).cache()
+        sell = _prepare_party_spark(
+            spark,
+            sellers_uri,
+            table_name="sellers",
+            required=_SELLER_REQUIRED_COLS,
+            entity_col="seller_id",
+            city_col="seller_city",
+            city_norm_col="seller_city_norm",
+            state_col="seller_state",
+            run_id=run_id,
+        ).cache()
+        cust_counts = cust.groupBy("city_norm", "state_code").agg(
+            F.countDistinct("entity_id").alias("customer_count")
         )
-        return df.select(*cols).toPandas()
+        sell_counts = sell.groupBy("city_norm", "state_code").agg(
+            F.countDistinct("entity_id").alias("seller_count")
+        )
+        counts = cust_counts.join(
+            sell_counts, on=["city_norm", "state_code"], how="full_outer"
+        ).select(
+            "city_norm",
+            "state_code",
+            F.coalesce(F.col("customer_count"), F.lit(0)).alias("customer_count"),
+            F.coalesce(F.col("seller_count"), F.lit(0)).alias("seller_count"),
+        )
 
-    customers_df = _read(customers_uri, "customers", _CUSTOMER_REQUIRED_COLS)
-    sellers_df = _read(sellers_uri, "sellers", _SELLER_REQUIRED_COLS)
-    return build_city_ref_from_dataframes(customers_df, sellers_df)
+        cust_votes = (
+            cust.filter(F.col("raw_city").isNotNull())
+            .select("entity_id", "city_norm", "state_code", "raw_city")
+            .dropDuplicates(["entity_id", "city_norm", "state_code", "raw_city"])
+            .groupBy("city_norm", "state_code", "raw_city")
+            .agg(F.count("*").alias("vote_cnt"))
+        )
+        sell_votes = (
+            sell.filter(F.col("raw_city").isNotNull())
+            .select("entity_id", "city_norm", "state_code", "raw_city")
+            .dropDuplicates(["entity_id", "city_norm", "state_code", "raw_city"])
+            .groupBy("city_norm", "state_code", "raw_city")
+            .agg(F.count("*").alias("vote_cnt"))
+        )
+        vote_window = Window.partitionBy("city_norm", "state_code").orderBy(
+            F.col("vote_cnt").desc(),
+            F.col("raw_city").asc(),
+        )
+        winning_votes = (
+            cust_votes.unionByName(sell_votes)
+            .groupBy("city_norm", "state_code", "raw_city")
+            .agg(F.sum("vote_cnt").alias("vote_cnt"))
+            .withColumn("_rn", F.row_number().over(vote_window))
+            .filter(F.col("_rn") == 1)
+            .select("city_norm", "state_code", "raw_city")
+        )
+
+        merged = counts.join(winning_votes, on=["city_norm", "state_code"], how="left").toPandas()
+    finally:
+        if cust is not None:
+            cust.unpersist()
+        if sell is not None:
+            sell.unpersist()
+
+    return _build_city_refs_from_summary(merged)
 
 
 _INSERT_CITY_SQL = """
@@ -247,6 +376,8 @@ def sync_location_ref_to_postgres(
     cities: Sequence[CityRef],
     dataset_version: str,
     settings: Settings | None = None,
+    *,
+    run_id: str | None = None,
 ) -> dict[str, int]:
     """Atomically replace `gold.city_ref` in one transaction (states are seeded by migration)."""
     cfg = settings or get_settings()
@@ -272,6 +403,13 @@ def sync_location_ref_to_postgres(
                 cur.executemany(_INSERT_CITY_SQL, city_rows)
         conn.commit()
 
+    if run_id:
+        logger.info(
+            "[LocationRef] run_id=%s loaded %d city row(s) into gold.city_ref (version=%s).",
+            run_id,
+            len(city_rows),
+            dataset_version,
+        )
     return {"cities_loaded": len(city_rows)}
 
 
