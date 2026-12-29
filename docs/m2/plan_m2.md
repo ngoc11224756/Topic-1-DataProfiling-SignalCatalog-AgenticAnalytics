@@ -229,7 +229,7 @@ Mỗi tín hiệu, biến ứng viên và chỉ số từ `plan_m2.md` cũ và c
 | **`DISMISSED` (LOẠI)** | **30** | Ứng viên bị loại do **nghiệp vụ** (`pg1_product_photos_tier`), **thống kê phẳng** (`freight_burden_1item`, `payday_wave_flag`, `delivery_slack_tier`, `desc_len_tier`, `approval_wait_tier`, `weight_tier`, `sector × spend_band`, `installment_stretch_vs_cat`, `log1p_orders_60d` cho lặp lại), **drift `2017→2018`** (`seller_handover_late_rate` / `seller_prior_late_ho_eb10`, `monthly_parcela_tier`), hoặc **bất thường DQ** (`voucher` hủy tháng `08/2018`) |
 | **`DEFERRED_FUTURE_AGENT` (GÁC LẠI)** | **44** | Chỉ số mô tả/M3 DQ/M4 ad-hoc giữ để Agent M4 tham chiếu (ví dụ: `recency_days`, `frequency_orders`, `is_repeat_customer`, `lifecycle_stage`, `rfm_segment`, `avg_order_value`, `avg_review_score`, `last_review_score`, `late_delivery_rate`, `avg_delivery_days`, `buyer_type_proxy`, `voc_complaint_root_cause`, `was_surveyed_before_delivery`, `seller_customer_km_tier`, `truck_strike_flag`, `comment_rate`) |
 
-*Ghi chú: Chi tiết từng dòng (1–119) kèm số liệu và nguồn PR/notebook được giữ tại notebook EDA hợp nhất của nhóm.*
+*Ghi chú: Chi tiết đầy đủ 119 ứng viên, lý do giữ/gộp/loại/gác lại và cách gom thành 4 profiling được trình bày tại [signal_selection.md](signal_selection.md) và [notebook EDA hợp nhất](../../notebooks/03_m2_eda_signals_consolidated.ipynb).*
 
 ### Giao việc
 
