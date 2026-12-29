@@ -60,27 +60,126 @@ Toàn bộ 119 ứng viên được tập hợp từ 5 nguồn phân tích độ
 
 ## 3. Sổ quyết định chi tiết: GIỮ · GỘP · LOẠI · GÁC LẠI
 
-### 3.1 `KEEP (GIỮ)` — 15 Signal chính thức (4 Profiling)
+### 3.1 `KEEP (GIỮ)` — 15 Signal chính thức & 4 Profiling
+
+*Bảng dưới giữ đúng format thống nhất của nhóm (6 cột), số liệu đồng bộ với [signal_catalog.md](signal_catalog.md) và [notebook 03](../../notebooks/03_m2_eda_signals_consolidated.ipynb) tại ngày mốc `as_of_date = 2018-08-31`.*
+
+<table>
+  <thead>
+    <tr>
+      <th>Profiling</th>
+      <th>Signal</th>
+      <th>Ý nghĩa</th>
+      <th>Dẫn chứng số liệu (2017 / 2018)</th>
+      <th>Dùng để</th>
+      <th>Ghép lại biết được</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td rowspan="4"><strong>Khách hàng</strong></td>
+      <td><code>monetary_total</code></td>
+      <td>Tổng tiền khách đã mua</td>
+      <td><strong>10%</strong> khách chi nhiều nhất (từ 280 BRL) mang về <strong>41,10%</strong> doanh thu; 93,35% mua 1 lần, lặp lại 180d phẳng (1,70%–1,84%)</td>
+      <td>Ưu tiên khách chi nhiều</td>
+      <td rowspan="4">Liên hệ lúc nào, mời món gì, ghi giá ra sao.<br><br><strong>Ví dụ:</strong> khách mua chăn ga 158 BRL, thích đồ nhà cửa, góp 8 kỳ, nhận hàng 25 ngày trước không lỗi → mời món trang trí 100 BRL, ghi <em>“khoảng 12,5 BRL/tháng”</em>. (Thử ghép 31/08/2018: 8.188–8.833 / 9.146 khách có món phù hợp)</td>
+    </tr>
+    <tr>
+      <td><code>customer_sector</code></td>
+      <td>Khách hay mua ngành nào</td>
+      <td><strong>48,83%</strong> khách mua lại đúng ngành cũ (12 nhóm) vs chọn ngẫu nhiên <strong>15,13%</strong> — lift 3,23× (AUC 0,77 / 0,69)</td>
+      <td>Gợi ý món cùng ngành</td>
+    </tr>
+    <tr>
+      <td><code>installment_preference</code></td>
+      <td>Khách thích trả góp hay trả một lần</td>
+      <td>Góp ≥6 kỳ (<strong>16,10%</strong> đơn, <strong>32,00%</strong> doanh thu, ~<strong>23,05 BRL</strong>/tháng): <strong>46,61%</strong> lần sau góp lại vs trả 1 lần thẻ <strong>11,61%</strong> / boleto <strong>4,86%</strong> (AUC 0,76 / 0,74)</td>
+      <td>Ghi giá theo tháng hoặc giá trả một lần</td>
+    </tr>
+    <tr>
+      <td><code>customer_status</code></td>
+      <td>Khách đang cần chăm sóc, nên chờ, hay mời lại được</td>
+      <td>Tại 31/08/2018 (94.703 khách): <strong>1.659</strong> cần chăm sóc (trễ/1–2 sao ≤60d), <strong>4.874</strong> chờ, <strong>9.146</strong> mời lại được (14–60d không lỗi), <strong>79.024</strong> đã lâu</td>
+      <td>Chọn lúc liên hệ</td>
+    </tr>
+    <tr>
+      <td rowspan="3"><strong>Đơn hàng</strong></td>
+      <td><code>basket_type *</code></td>
+      <td>Đơn mấy món, của mấy người bán</td>
+      <td>Đơn từ nhiều người bán: <strong>47,20%</strong> bị 1–2 sao (giao đúng hẹn vẫn <strong>46,78%</strong>) vs đơn 1 món <strong>11,25%</strong> (AUC 0,56 / 0,57)</td>
+      <td>Đơn nhiều người bán thì hỏi khách nhận đủ chưa</td>
+      <td rowspan="3">Đơn nào dễ trễ hoặc giao thiếu.<br><br><strong>Ví dụ:</strong> bang hay trễ và sắp tới hạn (trễ tới 82,73%) → báo khách trước; đơn 2 người bán → nhắn hỏi <em>“đã nhận đủ hai kiện chưa?”</em> trước khi khách chấm điểm.</td>
+    </tr>
+    <tr>
+      <td><code>region_late_risk *</code></td>
+      <td>Bang hay bị giao trễ</td>
+      <td>Nửa bang hay trễ nhất: <strong>10,03% / 13,20%</strong> đơn trễ vs nửa còn lại <strong>3,79% / 5,65%</strong> (AUC 0,60 / 0,56; OOT 0,61)</td>
+      <td>Hẹn ngày giao sát thực tế</td>
+    </tr>
+    <tr>
+      <td><code>days_to_promise_at_handover *</code></td>
+      <td>Lúc gửi hàng còn mấy ngày là tới hẹn</td>
+      <td>Còn ≤3 ngày khi bàn giao: <strong>49,23%</strong> giao trễ (toàn kỳ 50,81%) vs còn &gt;7 ngày chỉ <strong>6,25%</strong> (AUC 0,59 / 0,58)</td>
+      <td>Sắp trễ thì báo khách</td>
+    </tr>
+    <tr>
+      <td rowspan="5"><strong>Sản phẩm</strong></td>
+      <td><code>product_recent_orders</code></td>
+      <td>Món bán chạy trong 4 tuần gần nhất</td>
+      <td>Từ <strong>10 đơn</strong>/4 tuần: <strong>72,10%</strong> tháng sau vẫn bán ≥5 đơn vs 3–4 đơn chỉ <strong>12,04%</strong> (AUC 0,79 / 0,75) · 31/08/2018: <strong>28</strong> bán chạy, <strong>101</strong> bán đều</td>
+      <td>Chọn món để quảng cáo</td>
+      <td rowspan="5">Món nào nên đẩy, món nào nên dừng.<br><br><strong>Ví dụ:</strong> đang bán chạy, ngành đang tăng, ít bị chê → quảng cáo; tăng vọt → nhập thận trọng (~60% đỉnh); nhiều đánh giá xấu → kiểm tra lại hàng trước.</td>
+    </tr>
+    <tr>
+      <td><code>product_growth *</code></td>
+      <td>Món đang bán nhanh lên hay chậm lại</td>
+      <td>Top 25% món tăng nóng nhất trong top 5%: chỉ <strong>37,92% / 32,50%</strong> tháng sau trụ lại top 5% vs món bán đều <strong>48,05% / 52,82%</strong> (AUC 0,58 / 0,63)</td>
+      <td>Món tăng vọt thì đừng nhập quá nhiều</td>
+    </tr>
+    <tr>
+      <td><code>category_growth</code></td>
+      <td>Ngành đang tăng hay giảm</td>
+      <td>Top 25% ngành tăng thị phần mạnh nhất: <strong>71,43% / 76,27%</strong> vẫn cao hơn nền ở tuần 5–8 (tuần 1–8: 74,60% / 86,44%) vs nhóm giảm mạnh nhất <strong>15,87% / 17,24%</strong> (AUC 0,77 / 0,74)</td>
+      <td>Chọn ngành để đẩy, tìm thêm người bán</td>
+    </tr>
+    <tr>
+      <td><code>category_season *</code></td>
+      <td>Ngành bán chạy trước dịp lễ</td>
+      <td><code>perfumery</code> lặp lại 2 mùa dịp Valentine Brazil (1,31× / 1,20×); các lễ cuối năm (Thiếu nhi, Black Friday, Giáng sinh) mới có <strong>1 mùa</strong></td>
+      <td>Chuẩn bị hàng trước 3 tuần</td>
+    </tr>
+    <tr>
+      <td><code>product_early_bad_reviews *</code></td>
+      <td>Số lần bị 1–2 sao trong 10 đánh giá đầu</td>
+      <td>Đơn 1 món đúng hẹn: bị ≥3 lần/10 đánh giá đầu thì về sau vẫn <strong>14,43%</strong> bị chê vs 0 lần chỉ <strong>5,49%</strong> (AUC 0,57 / 0,58) · 31/08/2018: <strong>23</strong> món đang bán 4w (87 toàn kỳ)</td>
+      <td>Kiểm tra lại hàng</td>
+    </tr>
+    <tr>
+      <td rowspan="3"><strong>Người bán</strong></td>
+      <td><code>seller_order_drop</code></td>
+      <td>Người bán lớn đang mất đơn</td>
+      <td>Đơn 30 ngày giảm từ một nửa: <strong>66,39%</strong> mất nửa đơn 3 tháng sau vs nhóm ổn định <strong>22,26%</strong> (AUC 0,77 / 0,76; tách nền ~0,70) · 31/08/2018: <strong>67–71</strong> shop tụt đơn</td>
+      <td>Sales gọi hỏi</td>
+      <td rowspan="3">Ai cần hỗ trợ, ai cần nhắc.<br><br><strong>Ví dụ:</strong> shop thường 10 đơn/tháng, tháng này còn 4, lại hay bị chê → Sales gọi hỏi lý do trước. (31/08/2018: 25 shop mới tốt, 67–71 tụt đơn, 126 đang bán ≥20% bị chê)</td>
+    </tr>
+    <tr>
+      <td><code>seller_first_30d_orders</code></td>
+      <td>Số đơn trong 30 ngày đầu</td>
+      <td>Chỉ <strong>1 đơn</strong>/30 ngày đầu: <strong>53,34%</strong> không có đơn trong 60 ngày kế (im lặng luôn sau ngày 30: 34,52%) vs ≥10 đơn chỉ <strong>2,76%</strong> (AUC 0,73 / 0,77) · 31/08/2018: <strong>25</strong> shop mới tốt</td>
+      <td>Hỗ trợ người bán mới ít đơn</td>
+    </tr>
+    <tr>
+      <td><code>seller_prior_bad_rate *</code></td>
+      <td>Tỷ lệ đơn bị 1–2 sao trước đây</td>
+      <td>Từng bị chê &gt;30%: <strong>27,12%</strong> đơn mới bị 1–2 sao vs &lt;10% chỉ <strong>11,84%</strong> (AUC 0,56 / 0,57) · 31/08/2018: <strong>126</strong> shop đang bán 28d có ≥20% bị 1–2 sao (261/1.250 toàn bộ)</td>
+      <td>Nhắc người bán, tạm ngừng quảng cáo</td>
+    </tr>
+  </tbody>
+</table>
+
+*\* Liên quan tới target còn yếu (AUC dưới 0,65 ở ít nhất một năm), chỉ nên dùng để nhắc hoặc cảnh báo. Riêng `category_season` mới có dữ liệu một mùa cho các lễ cuối năm. `monetary_total` và `customer_status` chỉ chọn theo nghiệp vụ, không đo thống kê.*
 
 *Chi tiết công thức SQL, xử lý `null`, đối tượng mới và mã lỗi M1 liên quan xem tại [signal_catalog.md](signal_catalog.md).*
-
-| # | Profiling | Signal (`snake_case`) | Cấp độ (Grain) | Tiêu chí giữ | Target & Bằng chứng thực nghiệm (`as_of_date = 2018-08-31`) | AUC `2017 / 2018` | Quyết định vận hành |
-|---:|---|---|---|---|---|---|---|
-| 1 | **Khách hàng** | `monetary_total` | `customer_unique_id` | **Nghiệp vụ** | Top 10% (`>= 279,99 BRL`) tạo **41,10% GMV**, nhưng `93,35%` chỉ mua 1 lần; lặp lại 180d phẳng (`1,70%–1,84%`) | *(Không dùng dự báo: `0,50 / 0,51`)* | Phân tầng VIP, ưu tiên chăm sóc khách chi nhiều *(GMV ≠ lợi nhuận)* |
-| 2 | **Khách hàng** | `customer_sector` | `customer_unique_id` | Nghiệp vụ + Thống kê | 12 nhóm ngành (`n = 1.927` cặp lặp): **48,83%** mua lại đúng ngành cũ vs **15,13%** ngẫu nhiên (**lift `3,23×`**) | **`0,7704 / 0,6941`** *(OvR `0,75 / 0,67`)* | Gợi ý sản phẩm cùng ngành quan tâm *(tách riêng `unknown` `1,30%` GMV)* |
-| 3 | **Khách hàng** | `installment_preference` | `customer_unique_id` | Nghiệp vụ + Thống kê | Thẻ `cc_6plus` chiếm `16,10%` đơn, **32,00% GMV** (`~23,05 BRL/tháng`); **46,61%** tiếp tục góp `>= 6` kỳ vs `11,61%` (`cc_1x`), `4,86%` (`boleto`) | **`0,7576 / 0,7420`** | Chọn cách niêm yết giá (giá/tháng cho góp dài, trả thẳng cho `cc_1x`, nhắc `boleto`) |
-| 4 | **Khách hàng** | `customer_status` | `customer_unique_id` | **Nghiệp vụ** | 4 trạng thái chống leak (`94.703` khách): `needs_care` (**1.659**) · `wait` (**4.874**) · `ready_to_reoffer` (**9.146**) · `dormant` (**79.024**) | *(Máy trạng thái)* | Chặn quảng cáo khách vừa gặp sự cố; mời lại đúng cửa sổ `14–60` ngày sau giao |
-| 5 | **Đơn hàng** | `basket_type *` | `order_id` | Nghiệp vụ + Cảnh báo `*` | Đơn `multi_seller` (`1,32%` đơn) bị **47,20%** `1–2★` (giao đúng hẹn vẫn **46,78%**) vs `11,25%` ở `1_item` (**~4,2×**) | `0,5592 / 0,5667` *(đúng hẹn `0,58 / 0,61`)* | Chủ động nhắn hỏi *"đã nhận đủ kiện chưa?"* với đơn tách nhiều người bán |
-| 6 | **Đơn hàng** | `region_late_risk *` | `order_id` | Nghiệp vụ + Cảnh báo `*` | Nửa bang rủi ro cao (nền 2017) trễ **10,03% / 13,20%** vs **3,79% / 5,65%** nửa thấp; EB `m=20` trước tháng đặt: **7,49% / 13,08%** vs **4,44% / 5,47%** | `0,6036 / 0,5610` *(OOT `0,6146`)* | Cộng biên dự phòng ngày hẹn giao tuyến xa; theo dõi cú sốc vận chuyển theo tháng |
-| 7 | **Đơn hàng** | `days_to_promise_at_handover *` | `order_id` | Nghiệp vụ + Cảnh báo `*` | Bàn giao hãng vận chuyển khi còn `<= 3` ngày tới hạn hẹn: **49,23%** giao trễ (`2017-06+`; toàn kỳ **50,81%**) vs **6,25%** khi còn `> 7` ngày | `0,5915 / 0,5847` *(toàn kỳ `0,61 / 0,58`)* | Cảnh báo sắp trễ ngay lúc bàn giao, ưu tiên điều vận & báo trước cho khách |
-| 8 | **Sản phẩm** | `product_recent_orders` | `product_id` | Nghiệp vụ + Thống kê | Đạt `>= 10` đơn/28d: **72,10%** kỳ sau vẫn bán `>= 5` đơn (`78,58%` lọt top 5%) vs `12,04%` ở `3–4` đơn. `31/08`: **28** hot, **101** steady | **`0,7920 / 0,7506`** | Chọn sản phẩm đủ sức cầu để chạy quảng cáo và đưa vào danh sách mời mua lại |
-| 9 | **Sản phẩm** | `product_growth *` | `product_id` | Nghiệp vụ + Cảnh báo `*` | Trong top 5% bán chạy, nhóm 25% tăng nóng nhất chỉ trụ lại top 5% kỳ sau **37,92% / 32,50%** vs **48,05% / 52,82%** nhóm bán đều *(đảo chiều trung bình)* | `0,5784 / 0,6275` *(loại lễ/đình công `0,59 / 0,64`)* | Đẩy hiển thị khi đang lên nhưng nhập kho thận trọng (~60% mức đỉnh) |
-| 10 | **Sản phẩm** | `category_growth` | `category_en` → `product_id` | Nghiệp vụ + Thống kê | Top 25% danh mục tăng thị phần nhanh giữ trên nền ở tuần 5–8 đạt **71,43% / 76,27%** (tuần 1–8: `74,60% / 86,44%`) vs `15,87% / 17,24%` nhóm cuối | **`0,7710 / 0,7439`** *(w1–8 `0,79 / 0,79`)* | Phân bổ ngân sách trung hạn & mở rộng nhà bán cho ngành đang tăng thực chất |
-| 11 | **Sản phẩm** | `category_season *` | `category_en` → `product_id` | Nghiệp vụ + 1 mùa `*` | Cửa sổ 3 tuần trước lễ (dừng trước 5d): `perfumery` Valentine `12/06` lặp **2 năm** (`1,31× / 1,20×`); Thiếu nhi, BF (`4,20×` sàn), Noel mới có **1 mùa** | *(Kiểm định `z-score` & lặp mùa)* | Lên kế hoạch hàng và chiến dịch trước dịp lễ 3–4 tuần |
-| 12 | **Sản phẩm** | `product_early_bad_reviews *` | `product_id` | Nghiệp vụ + Cảnh báo `*` | Đơn 1 món đúng hẹn (sau đánh giá #10): bị `>= 3/10` xấu tiếp tục nhận **14,43%** xấu về sau vs **5,49%** ở `0/10` (**2,63×**). `31/08`: **23** SP bán 4w (`87` toàn kỳ) | `0,5713 / 0,5844` *(cấp SP `0,6905`)* | Tạm dừng quảng cáo và kiểm tra chất lượng / mô tả ngay sau 10 đánh giá đầu |
-| 13 | **Người bán** | `seller_order_drop` | `seller_id` | Nghiệp vụ + Thống kê | Shop nền `>= 5` đơn/tháng sụt `>= 50%`: **66,39%** mất nửa đơn sau 3 tháng (giữ `42,30%` doanh thu) vs `22,26%` ổn định. `31/08`: **67–71** shop sụt | **`0,7728 / 0,7603`** *(tách nền `~0,70`)* | Sales gọi hỏi lý do thực tế và hỗ trợ giữ người bán lớn đang mất đà |
-| 14 | **Người bán** | `seller_first_30d_orders` | `seller_id` | Nghiệp vụ + Thống kê | Shop mới chỉ `1` đơn/30d đầu: **53,34%** không có đơn trong 60d kế (`38,42%` trong 150d) vs **2,76%** (`0,92%`) ở `>= 10` đơn. `31/08`: **25** shop mới tốt | **`0,7328 / 0,7662`** | Hỗ trợ vận hành sớm cho shop mới ít đơn và ươm mầm shop khởi đầu tốt (`>= 10` đơn) |
-| 15 | **Người bán** | `seller_prior_bad_rate *` | `seller_id` | Nghiệp vụ + Cảnh báo `*` | Lịch sử `1–2★` trước ngày mua (`n >= 10`): shop `> 30%` có **27,12%** đơn mới bị `1–2★` vs **11,84%** ở `< 10%` (1 shop: `26,97%` vs `11,12%`). `31/08`: **126** shop active 28d `>= 20%` | `0,5642 / 0,5651` *(1 shop `0,57 / 0,56`)* | Nhắc nhở người bán, tạm dừng quảng cáo & lọc khi chọn người bán thay thế |
 
 ---
 
