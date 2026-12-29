@@ -40,6 +40,8 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 WINDOW_START = "2017-01-01"
+# Bảng `gold.*` trong PostgreSQL chỉ giữ một bản dữ liệu; bản thử (sample, eval) chỉ ghi Parquet.
+SERVING_DATASET_VERSION = "kaggle_v1"
 MIN_LATE_HISTORY = 500  # số đơn đã giao tối thiểu để tính tỷ lệ trễ chung của sàn
 SILVER_INPUTS = ("orders", "order_items", "order_payments", "order_reviews", "products")
 
@@ -81,6 +83,7 @@ GOLD_TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
         "last_monthly_payment",
         "days_since_delivery",
         "last_installments",
+        "purchased_product_ids",
     ),
     "order_signals": (
         "as_of_date",
@@ -94,6 +97,7 @@ GOLD_TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
         "order_purchase_ts",
         "delivery_state",
         "days_since_delivery",
+        "order_estimated_ts",
     ),
     "product_signals": (
         "as_of_date",
@@ -197,12 +201,14 @@ _RANGE_VIOLATION_SPECS: dict[str, tuple[str, ...]] = {
         "last_monthly_payment IS NOT NULL AND last_monthly_payment < 0",
         "days_since_delivery IS NOT NULL AND days_since_delivery < 0",
         "last_installments IS NOT NULL AND last_installments < 1",
+        "purchased_product_ids IS NULL",
     ),
     "order_signals": (
         "region_late_rate_prior IS NOT NULL AND "
         "(region_late_rate_prior < 0 OR region_late_rate_prior > 1)",
         "customer_unique_id IS NULL",
         "order_purchase_ts IS NULL",
+        "order_estimated_ts IS NULL",
         "days_since_delivery IS NOT NULL AND days_since_delivery < 0",
     ),
     "product_signals": (
@@ -336,6 +342,11 @@ CUSTOMER_SQL = f"""
     card AS (  -- chỉ phần trả bằng thẻ, không lẫn voucher hoặc boleto
         SELECT order_id, SUM(payment_value) / GREATEST(MAX(payment_installments), 1) AS monthly
         FROM order_payments WHERE payment_type = 'credit_card' GROUP BY order_id
+    ),
+    bought AS (  -- để không gợi ý lại món khách đã mua
+        SELECT g.customer_unique_id, sort_array(collect_set(i.product_id)) AS purchased_product_ids
+        FROM g_orders g JOIN g_items i USING (order_id)
+        GROUP BY g.customer_unique_id
     )
     SELECT customer_unique_id, m.monetary_total, s.customer_sector, p.installment_preference,
            CASE
@@ -349,11 +360,13 @@ CUSTOMER_SQL = f"""
            CASE WHEN lo.delivered_ts IS NOT NULL THEN CAST(lo.days_since AS INT) END
                AS days_since_delivery,
            CASE WHEN lo.primary_payment_type = 'credit_card' AND lo.max_installments >= 1
-                THEN CAST(lo.max_installments AS INT) END AS last_installments
+                THEN CAST(lo.max_installments AS INT) END AS last_installments,
+           b.purchased_product_ids
     FROM money m
     JOIN sector s USING (customer_unique_id)
     JOIN pay p USING (customer_unique_id)
     JOIN last_order lo USING (customer_unique_id)
+    JOIN bought b USING (customer_unique_id)
     LEFT JOIN card c ON c.order_id = lo.order_id
 """
 
@@ -396,7 +409,8 @@ ORDER_SQL = """
                     FLOOR((unix_timestamp({t0}) - 1 - unix_timestamp(o.delivered_ts)) / 86400)
                     AS INT
                 )
-           END AS days_since_delivery
+           END AS days_since_delivery,
+           o.order_estimated_ts
     FROM g_orders o
     LEFT JOIN overall a ON a.m = date_trunc('MONTH', o.order_purchase_ts)
     LEFT JOIN risk r ON r.m = a.m AND r.customer_state = o.customer_state
@@ -880,6 +894,15 @@ def check_gold_signals(spark: SparkSession, tables: dict[str, DataFrame]) -> dic
     return counts
 
 
+def ensure_serving_version(dataset_version: str) -> None:
+    """Chặn bản dữ liệu thử ghi đè snapshot đang phục vụ trong PostgreSQL `gold.*`."""
+    if dataset_version != SERVING_DATASET_VERSION:
+        raise ValueError(
+            f"PostgreSQL gold.* only serves dataset_version={SERVING_DATASET_VERSION!r}, "
+            f"got {dataset_version!r}. Add --skip-pg-load to write Parquet only."
+        )
+
+
 def load_gold_to_postgres(
     tables: Mapping[str, DataFrame],
     as_of_date: str,
@@ -950,6 +973,8 @@ def run_gold_signals(
     cfg = settings or get_settings()
     cutoff = date.fromisoformat(as_of_date or cfg.as_of_date).isoformat()
     ver = dataset_version or cfg.dataset_version
+    if load_pg:
+        ensure_serving_version(ver)
     resolved_run_id = run_id or generate_run_id("gold")
     started_at = time.monotonic()
 

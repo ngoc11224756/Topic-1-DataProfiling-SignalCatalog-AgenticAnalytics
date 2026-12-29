@@ -149,6 +149,7 @@ def test_customer_signals(spark: Any) -> None:
     assert customers["late"]["last_installments"] == 2
     assert customers["bad"]["last_installments"] is None
     assert customers["new"]["last_installments"] == 1
+    assert customers["ok"]["purchased_product_ids"] == ["p1"]
     assert [customers[k]["installment_preference"] for k in ("ok", "late", "bad", "new")] == [
         "cc_6plus",
         "cc_2_5x",
@@ -161,6 +162,7 @@ def test_customer_signals(spark: Any) -> None:
     assert orders["a"]["order_purchase_ts"] == END - timedelta(days=40)
     assert orders["a"]["delivery_state"] == "delivered"
     assert orders["a"]["days_since_delivery"] == 30
+    assert orders["a"]["order_estimated_ts"] == END - timedelta(days=36)
     assert orders["f"]["delivery_state"] == "in_transit"
     assert orders["f"]["days_since_delivery"] is None
     assert orders["w1"]["delivery_state"] == "awaiting_handover"

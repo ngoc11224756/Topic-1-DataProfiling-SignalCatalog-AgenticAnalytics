@@ -142,6 +142,7 @@ ORDER BY order_count DESC, action ASC;
 \echo '=== 3c. Order Alerts: Individual flag totals (non-exclusive) ==='
 SELECT
     COUNT(*) AS total_alerted_orders,
+    COUNT(*) FILTER (WHERE alert_overdue) AS alert_overdue_count,
     COUNT(*) FILTER (WHERE alert_near_promise) AS alert_near_promise_count,
     COUNT(*) FILTER (WHERE alert_high_risk_region) AS alert_high_risk_region_count,
     COUNT(*) FILTER (WHERE alert_multi_seller) AS alert_multi_seller_count

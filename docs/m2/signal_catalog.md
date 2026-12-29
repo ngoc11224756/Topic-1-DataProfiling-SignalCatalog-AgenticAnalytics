@@ -33,8 +33,8 @@ Catalog gồm 15 signal thuộc 4 profiling: khách hàng, đơn hàng, sản ph
 - **Khách chưa mua lần nào:** không có trong dữ liệu Olist, nên agent phải từ chối thay vì trả `0`.
 - **SQL:** viết cho Spark SQL trên các bảng Silver. Mốc `2018-09-01` trong câu lệnh là đầu ngày sau ngày mốc.
 - **Khoá chính snapshot & cột phụ ở PostgreSQL (`gold.*`):** Mỗi bảng nền có `as_of_date DATE NOT NULL` ở cột đầu tiên và **khoá chính ghép `(as_of_date, <key>)`** (chạy lại một ngày chỉ thay thế snapshot của ngày đó, giữ nguyên lịch sử). Ngoài 15 signal, `gold_signals.py` và `migrations/004_gold_signals.sql` lưu thêm các cột phụ để nối bảng và dựng 4 view hành động mà không cần quay lại Silver:
-  - `gold.customer_signals` — PK `(as_of_date, customer_unique_id)`: `last_monthly_payment`, `days_since_delivery`, **`last_installments`**.
-  - `gold.order_signals` — PK `(as_of_date, order_id)`: `region_late_rate_prior`, **`customer_unique_id`**, **`customer_state`**, **`order_purchase_ts`**, **`delivery_state`**, **`days_since_delivery`**.
+  - `gold.customer_signals` — PK `(as_of_date, customer_unique_id)`: `last_monthly_payment`, `days_since_delivery`, **`last_installments`**, **`purchased_product_ids`**.
+  - `gold.order_signals` — PK `(as_of_date, order_id)`: `region_late_rate_prior`, **`customer_unique_id`**, **`customer_state`**, **`order_purchase_ts`**, **`delivery_state`**, **`days_since_delivery`**, **`order_estimated_ts`**.
   - `gold.product_signals` — PK `(as_of_date, product_id)`: `category`, **`sector`**, **`median_price`**, **`main_seller_id`**.
   - `gold.seller_signals` — PK `(as_of_date, seller_id)`: `seller_age_days`, `is_first_order_left_censored`, **`orders_30d`**.
   Chi tiết kiểu dữ liệu, miền giá trị và ý nghĩa `NULL` của từng cột xem [gold_data_dictionary.md](gold_data_dictionary.md).
