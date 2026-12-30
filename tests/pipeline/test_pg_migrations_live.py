@@ -45,6 +45,16 @@ def test_yoyo_migrations_apply_and_are_idempotent() -> None:
                 cur.execute(f"SELECT COUNT(*) FROM {obj};")
                 assert cur.fetchone() is not None
 
+            cur.execute("SELECT pg_get_viewdef('gold.v_order_alerts'::regclass);")
+            view_def_row = cur.fetchone()
+            assert view_def_row is not None
+            assert "order_estimated_ts is not null" in view_def_row[0].lower()
+
+            cur.execute("SELECT obj_description('gold.v_order_alerts'::regclass, 'pg_class');")
+            view_desc_row = cur.fetchone()
+            assert view_desc_row is not None
+            assert "gold.order_signals omits order_status" in view_desc_row[0]
+
 
 def test_agent_reader_privileges_and_guardrails() -> None:
     cfg = get_settings()

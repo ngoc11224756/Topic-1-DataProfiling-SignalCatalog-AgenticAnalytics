@@ -94,7 +94,6 @@ WITH base AS (
         s.*,
         CASE
             WHEN s.delivery_state <> 'delivered'
-             AND s.order_estimated_ts IS NOT NULL
                 THEN GREATEST(s.as_of_date - s.order_estimated_ts::DATE, 0)
         END AS days_overdue
     FROM gold.order_signals AS s
@@ -115,11 +114,13 @@ flagged AS (
         o.days_to_promise_at_handover,
         (
             o.delivery_state <> 'delivered'
+            AND COALESCE(o.days_overdue, 0) = 0
             AND o.days_to_promise_at_handover IS NOT NULL
             AND o.days_to_promise_at_handover <= 3
         ) AS alert_near_promise,
         COALESCE(
             o.delivery_state <> 'delivered'
+            AND COALESCE(o.days_overdue, 0) = 0
             AND o.region_late_risk = 'high_risk',
             FALSE
         ) AS alert_high_risk_region,
@@ -281,12 +282,6 @@ SELECT
     END AS segment
 FROM flagged AS f;
 
-COMMENT ON VIEW gold.v_customer_actions IS
-    'Latest-snapshot customer outreach action view (contact timing, suggested same-sector product the customer has not bought yet, and price display format). Recommendations attach only to ready_to_reoffer customers outside unknown/other sectors when a qualifying product exists in the same sector.';
-COMMENT ON VIEW gold.v_order_alerts IS
-    'Latest-snapshot operational alert view for overdue/stuck undelivered orders, undelivered orders likely to arrive late, and multi_seller orders delivered within the last 7 days. Note: gold.order_signals omits order_status, so investigate_stuck_order mixes stuck statuses with delivered orders missing order_delivered_ts. Only rows matching at least one alert flag are returned.';
-COMMENT ON VIEW gold.v_product_actions IS
-    'Latest-snapshot merchandising action view showing products to audit for quality, pause/avoid pushing due to bad main seller ratings, watch while cooling, push carefully, push, or prepare for upcoming seasons. Rows with no action are excluded.';
 COMMENT ON COLUMN gold.customer_signals.purchased_product_ids IS
     'Distinct product_id values the customer bought in valid orders up to as_of_date. Used to avoid suggesting a product again.';
 COMMENT ON COLUMN gold.order_signals.order_estimated_ts IS
@@ -296,17 +291,17 @@ COMMENT ON COLUMN gold.v_customer_actions.suggested_product_id IS
 COMMENT ON COLUMN gold.v_order_alerts.order_estimated_ts IS
     'Delivery date promised to the customer at purchase time.';
 COMMENT ON COLUMN gold.v_order_alerts.days_overdue IS
-    'Days past the promised date at as_of_date for undelivered orders (0 if not yet due). NULL for delivered orders or when order_estimated_ts is missing.';
+    'Days past the promised date at as_of_date for undelivered orders (0 if not yet due). NULL for delivered orders.';
 COMMENT ON COLUMN gold.v_order_alerts.alert_overdue IS
     'TRUE for undelivered orders already past the promised date at as_of_date.';
 COMMENT ON COLUMN gold.v_order_alerts.alert_near_promise IS
-    'Non-exclusive diagnostic flag: TRUE for undelivered orders with non-null days_to_promise_at_handover <= 3 (regardless of overdue status; action prioritizes overdue first).';
+    'TRUE for undelivered orders not yet overdue with days_to_promise_at_handover <= 3.';
 COMMENT ON COLUMN gold.v_order_alerts.alert_high_risk_region IS
-    'Non-exclusive diagnostic flag: TRUE for undelivered orders where region_late_risk = ''high_risk'' (regardless of overdue status; action prioritizes overdue first). FALSE when NULL or low_risk.';
+    'TRUE for undelivered orders not yet overdue where region_late_risk = ''high_risk''.';
 COMMENT ON COLUMN gold.v_order_alerts.action IS
     'Highest-priority alert action: ''investigate_stuck_order'' (over 30 days overdue), ''contact_overdue'' (1 to 30 days overdue), ''check_multi_package_and_warn_delay'', ''check_multi_package'', ''warn_delay_near_promise'', or ''set_buffer_high_risk_region''.';
 COMMENT ON COLUMN gold.v_product_actions.action IS
-    'Highest-priority merchandising action: ''check_quality'' (early bad >= 3), ''pause_ads_bad_seller'' (avoid/hold ads on selling product whose main seller bad rate >= 0.20; Olist has no ad spend log), ''watch_cooling'' (cooling), ''push_careful_stock'' (surging), ''push'' (recent >= 10 or recent >= 5 in growing category), or ''prepare_season'' (seasonal category, sold in the last 28 days, main seller bad rate < 0.20 or NULL).';
+    'Highest-priority merchandising action: ''check_quality'' (early bad >= 3), ''pause_ads_bad_seller'' (selling product whose main seller bad rate >= 0.20), ''watch_cooling'' (cooling), ''push_careful_stock'' (surging), ''push'' (recent >= 10 or recent >= 5 in growing category), or ''prepare_season'' (seasonal category, sold in the last 28 days).';
 COMMENT ON COLUMN gold.v_seller_actions.flag_new_low IS
     'TRUE for non-left-censored sellers with seller_age_days from 30 to 89 and seller_first_30d_orders < 4.';
 

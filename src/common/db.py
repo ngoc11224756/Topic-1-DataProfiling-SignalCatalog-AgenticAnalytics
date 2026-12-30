@@ -75,34 +75,77 @@ def sync_agent_reader_password(settings: Settings | None = None) -> None:
             cfg.postgres_agent_user,
         )
         return
-    with get_connection(cfg) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                # ALTER ROLE is a utility statement: it can't take bind params ($1),
-                # so the password is inlined as a safely quoted literal.
-                sql.SQL("ALTER ROLE {} WITH PASSWORD {};").format(
-                    sql.Identifier(cfg.postgres_agent_user),
-                    sql.Literal(cfg.postgres_agent_password),
+
+    def _op() -> None:
+        with get_connection(cfg) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    # ALTER ROLE is a utility statement: it can't take bind params ($1),
+                    # so the password is inlined as a safely quoted literal.
+                    sql.SQL("ALTER ROLE {} WITH PASSWORD {};").format(
+                        sql.Identifier(cfg.postgres_agent_user),
+                        sql.Literal(cfg.postgres_agent_password),
+                    )
                 )
-            )
-        conn.commit()
+            conn.commit()
+
+    run_with_pg_retry(_op)
+
+
+def apply_repeatable_views(
+    views_dir: Path | None = None,
+    settings: Settings | None = None,
+) -> list[str]:
+    """Execute repeatable SQL view files in ``migrations/views/`` idempotently."""
+    cfg = settings or get_settings()
+    target_dir = views_dir if views_dir is not None else cfg.migrations_dir / "views"
+    if not target_dir.is_dir():
+        return []
+
+    sql_files = sorted(
+        path for path in target_dir.iterdir() if path.is_file() and path.suffix == ".sql"
+    )
+    scripts: list[tuple[str, str]] = []
+    for path in sql_files:
+        sql_text = path.read_text(encoding="utf-8")
+        if sql_text.strip():
+            scripts.append((path.name, sql_text))
+    if not scripts:
+        return []
+
+    def _op() -> list[str]:
+        with get_connection(cfg) as conn:
+            with conn.cursor() as cur:
+                for _name, sql_text in scripts:
+                    cur.execute(sql_text)
+            conn.commit()
+        return [name for name, _ in scripts]
+
+    applied = run_with_pg_retry(_op)
+    logger.info("[Postgres] Applied repeatable view SQL: %s", ", ".join(applied))
+    return applied
 
 
 def apply_migrations(
     migrations_dir: Path | None = None,
     settings: Settings | None = None,
 ) -> list[str]:
-    """Apply pending SQL migrations in migrations/ using yoyo-migrations."""
+    """Apply pending SQL migrations in migrations/ and repeatable SQL in migrations/views/."""
     cfg = settings or get_settings()
     mig_dir = migrations_dir or cfg.migrations_dir
-
-    backend = get_backend(yoyo_database_url(cfg))
     migrations = read_migrations(str(mig_dir))
-    with backend.lock():
-        to_apply = backend.to_apply(migrations)
-        applied_ids = [m.id for m in to_apply]
-        if applied_ids:
-            backend.apply_migrations(to_apply)
+
+    def _op() -> list[str]:
+        backend = get_backend(yoyo_database_url(cfg))
+        with backend.lock():
+            to_apply = backend.to_apply(migrations)
+            applied_ids = [m.id for m in to_apply]
+            if applied_ids:
+                backend.apply_migrations(to_apply)
+        return applied_ids
+
+    applied_ids = run_with_pg_retry(_op)
+    apply_repeatable_views(views_dir=mig_dir / "views", settings=cfg)
     sync_agent_reader_password(cfg)
     return applied_ids
 
@@ -123,7 +166,8 @@ def start_pipeline_run(
                     """
                     INSERT INTO dq.pipeline_runs (
                         run_id, dataset_version, ingest_mode, as_of_date, status
-                    ) VALUES (%s, %s, %s, %s, 'RUNNING');
+                    ) VALUES (%s, %s, %s, %s, 'RUNNING')
+                    ON CONFLICT (run_id) DO NOTHING;
                     """,
                     (run_id, dataset_version, ingest_mode, as_of_date),
                 )
@@ -241,6 +285,10 @@ def complete_pipeline_run(
         with get_connection(cfg) as conn:
             with conn.cursor() as cur:
                 if rows:
+                    cur.execute(
+                        "DELETE FROM dq.dq_check_results WHERE run_id = %s;",
+                        (run_id,),
+                    )
                     cur.executemany(_INSERT_DQ_CHECK_SQL, rows)
                 cur.execute(
                     """

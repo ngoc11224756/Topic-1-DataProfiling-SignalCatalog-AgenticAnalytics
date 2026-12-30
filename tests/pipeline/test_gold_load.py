@@ -239,12 +239,43 @@ def test_006_view_fixes_migration_contract() -> None:
             re.IGNORECASE,
         ), f"Missing CREATE OR REPLACE VIEW for gold.{view}"
 
-    for view in ("v_customer_actions", "v_order_alerts", "v_product_actions"):
+    grant_lines = [
+        line for line in sql_text.splitlines() if line.strip().upper().startswith("GRANT ")
+    ]
+    assert grant_lines, "Expected GRANT SELECT statement in 006_gold_view_fixes.sql"
+    joined_grants = " ".join(grant_lines)
+    assert "agent_reader" in joined_grants
+    for view in GOLD_VIEWS:
+        assert f"gold.{view}" in joined_grants
+
+
+def test_repeatable_gold_views_contract() -> None:
+    from yoyo import read_migrations
+
+    assert not (PROJECT_ROOT / "migrations" / "008_gold_view_alert_fixes.sql").exists()
+
+    mig_ids = {m.id for m in read_migrations(str(PROJECT_ROOT / "migrations"))}
+    assert "gold_views" not in mig_ids
+    assert "README" not in mig_ids
+    assert "007_gold_hardening" in mig_ids
+
+    sql_text = (PROJECT_ROOT / "migrations" / "views" / "gold_views.sql").read_text(
+        encoding="utf-8"
+    )
+    assert not _find_semicolons_in_single_quotes(sql_text)
+    assert "staging" not in sql_text.lower()
+
+    for view in GOLD_VIEWS:
+        assert re.search(
+            rf"CREATE\s+OR\s+REPLACE\s+VIEW\s+gold\.{re.escape(view)}\s+AS\b",
+            sql_text,
+            re.IGNORECASE,
+        ), f"Missing CREATE OR REPLACE VIEW for gold.{view}"
         assert re.search(
             rf"COMMENT\s+ON\s+VIEW\s+gold\.{re.escape(view)}\s+IS\b",
             sql_text,
             re.IGNORECASE,
-        ), f"Missing updated COMMENT ON VIEW for gold.{view}"
+        ), f"Missing COMMENT ON VIEW for gold.{view}"
 
     # Guard against PostgreSQL GREATEST(NULL, 0) returning 0.
     assert re.search(
@@ -255,14 +286,41 @@ def test_006_view_fixes_migration_contract() -> None:
     # alert_near_promise and alert_high_risk_region must remain non-exclusive diagnostic flags.
     assert not re.search(r"COALESCE\(o\.days_overdue,\s*0\)\s*=\s*0", sql_text, re.IGNORECASE)
 
+    for target_col in (
+        "v_customer_actions.suggested_product_id",
+        "v_order_alerts.days_overdue",
+        "v_order_alerts.alert_near_promise",
+        "v_order_alerts.alert_high_risk_region",
+        "v_product_actions.action",
+        "v_seller_actions.flag_new_low",
+    ):
+        assert re.search(
+            rf"COMMENT\s+ON\s+COLUMN\s+gold\.{re.escape(target_col)}\s+IS\b",
+            sql_text,
+            re.IGNORECASE,
+        ), f"Missing COMMENT ON COLUMN for gold.{target_col}"
+
     grant_lines = [
         line for line in sql_text.splitlines() if line.strip().upper().startswith("GRANT ")
     ]
-    assert grant_lines, "Expected GRANT SELECT statement in 006_gold_view_fixes.sql"
+    assert grant_lines, "Expected GRANT SELECT statement in migrations/views/gold_views.sql"
     joined_grants = " ".join(grant_lines)
     assert "agent_reader" in joined_grants
     for view in GOLD_VIEWS:
         assert f"gold.{view}" in joined_grants
+
+    readme_text = (PROJECT_ROOT / "migrations" / "README.md").read_text(encoding="utf-8")
+    for name in (
+        "001_init_schemas.sql",
+        "002_dq_tables.sql",
+        "003_location_ref.sql",
+        "004_gold_signals.sql",
+        "005_gold_views.sql",
+        "006_gold_view_fixes.sql",
+        "007_gold_hardening.sql",
+        "views/gold_views.sql",
+    ):
+        assert name in readme_text, f"Missing {name} in migrations/README.md"
 
 
 def test_007_hardening_migration_contract() -> None:
@@ -315,12 +373,15 @@ def test_load_gold_to_postgres_atomic_transaction_and_rollback(
     events: list[str] = []
     jdbc_calls: list[dict[str, Any]] = []
     executed: list[tuple[str, tuple[object, ...] | None]] = []
+    executed_by_conn: list[list[tuple[str, tuple[object, ...] | None]]] = []
     ops: list[str] = []
     state: dict[str, Any] = {
         "commits": 0,
         "connections": 0,
         "fail_on_insert": 0,
         "insert_seen": 0,
+        "fail_on_jdbc": 0,
+        "jdbc_seen": 0,
         "fail_analyze": False,
         "exited": [],
         "autocommit_flags": [],
@@ -334,9 +395,10 @@ def test_load_gold_to_postgres_atomic_transaction_and_rollback(
     }
 
     class _FakeCursor:
-        def __init__(self) -> None:
+        def __init__(self, conn_log: list[tuple[str, tuple[object, ...] | None]]) -> None:
             self.rowcount = 0
             self._fetchone_value: tuple[object, ...] | None = None
+            self._conn_log = conn_log
 
         def __enter__(self) -> _FakeCursor:
             return self
@@ -347,6 +409,7 @@ def test_load_gold_to_postgres_atomic_transaction_and_rollback(
         def execute(self, query: object, params: tuple[object, ...] | None = None) -> None:
             rendered = _render_sql(query)
             executed.append((rendered, params))
+            self._conn_log.append((rendered, params))
             stripped = rendered.lstrip()
             if stripped.startswith("ANALYZE "):
                 ops.append("analyze")
@@ -371,8 +434,9 @@ def test_load_gold_to_postgres_atomic_transaction_and_rollback(
             return self._fetchone_value
 
     class _FakeConn:
-        def __init__(self) -> None:
+        def __init__(self, conn_log: list[tuple[str, tuple[object, ...] | None]]) -> None:
             self.autocommit = False
+            self._conn_log = conn_log
 
         def __enter__(self) -> _FakeConn:
             return self
@@ -382,7 +446,7 @@ def test_load_gold_to_postgres_atomic_transaction_and_rollback(
             state["autocommit_flags"].append(self.autocommit)
 
         def cursor(self) -> _FakeCursor:
-            return _FakeCursor()
+            return _FakeCursor(self._conn_log)
 
         def commit(self) -> None:
             state["commits"] += 1
@@ -395,6 +459,7 @@ def test_load_gold_to_postgres_atomic_transaction_and_rollback(
         truncate: bool = True,
         settings: Settings | None = None,
     ) -> None:
+        state["jdbc_seen"] += 1
         jdbc_calls.append(
             {
                 "df": df,
@@ -404,10 +469,14 @@ def test_load_gold_to_postgres_atomic_transaction_and_rollback(
                 "settings": settings,
             }
         )
+        if state["fail_on_jdbc"] and state["jdbc_seen"] == state["fail_on_jdbc"]:
+            raise RuntimeError(f"jdbc write failed on table #{state['jdbc_seen']}")
 
     def _fake_get_connection(_: Settings | None = None) -> _FakeConn:
         state["connections"] += 1
-        return _FakeConn()
+        conn_log: list[tuple[str, tuple[object, ...] | None]] = []
+        executed_by_conn.append(conn_log)
+        return _FakeConn(conn_log)
 
     monkeypatch.setattr(gold_signals, "write_pg", _fake_write_pg)
     monkeypatch.setattr(gold_signals, "get_connection", _fake_get_connection)
@@ -431,6 +500,7 @@ def test_load_gold_to_postgres_atomic_transaction_and_rollback(
         run_id=run_id,
         dataset_version="kaggle_v1",
         total_gmv_brl=Decimal("12345.67"),
+        expected_counts=row_counts,
     )
     assert loaded == row_counts
     assert len(jdbc_calls) == 4
@@ -489,6 +559,7 @@ def test_load_gold_to_postgres_atomic_transaction_and_rollback(
     # Case 2: total_gmv_brl=None queries SUM(monetary_total); ANALYZE error stays non-fatal.
     jdbc_calls.clear()
     executed.clear()
+    executed_by_conn.clear()
     ops.clear()
     state.update(
         {
@@ -496,6 +567,8 @@ def test_load_gold_to_postgres_atomic_transaction_and_rollback(
             "connections": 0,
             "fail_on_insert": 0,
             "insert_seen": 0,
+            "fail_on_jdbc": 0,
+            "jdbc_seen": 0,
             "fail_analyze": True,
             "exited": [],
             "autocommit_flags": [],
@@ -526,9 +599,10 @@ def test_load_gold_to_postgres_atomic_transaction_and_rollback(
     )
     assert any("analyze blocked" in rec.getMessage() for rec in caplog.records)
 
-    # Case 3: Error on table #2 must abort without committing or running ANALYZE.
+    # Case 3: Error on table #2 aborts without commit/ANALYZE and drops all 4 staging tables.
     jdbc_calls.clear()
     executed.clear()
+    executed_by_conn.clear()
     ops.clear()
     state.update(
         {
@@ -536,17 +610,104 @@ def test_load_gold_to_postgres_atomic_transaction_and_rollback(
             "connections": 0,
             "fail_on_insert": 2,
             "insert_seen": 0,
+            "fail_on_jdbc": 0,
+            "jdbc_seen": 0,
             "fail_analyze": False,
             "exited": [],
             "autocommit_flags": [],
         }
     )
     with pytest.raises(RuntimeError, match="table #2"):
-        gold_signals.load_gold_to_postgres(frames, "2018-08-31", settings=cfg)
+        gold_signals.load_gold_to_postgres(
+            frames,
+            "2018-08-31",
+            settings=cfg,
+            run_id=run_id,
+        )
+    assert state["connections"] == 2
+    assert state["commits"] == 0
+    assert state["exited"] == [RuntimeError, None]
+    assert state["autocommit_flags"] == [False, True]
+    assert "analyze" not in ops
+    cleanup_sqls_3 = [stmt for stmt, _ in executed_by_conn[1]]
+    assert len(cleanup_sqls_3) == 4
+    for stmt, table in zip(cleanup_sqls_3, GOLD_TABLE_COLUMNS, strict=True):
+        assert "DROP TABLE IF EXISTS staging." in stmt
+        assert f"{table}__{expected_suffix}" in stmt
+
+    # Case 4: Mid-JDBC failure on table #2 drops staging tables #1 and #2 only.
+    jdbc_calls.clear()
+    executed.clear()
+    executed_by_conn.clear()
+    ops.clear()
+    state.update(
+        {
+            "commits": 0,
+            "connections": 0,
+            "fail_on_insert": 0,
+            "insert_seen": 0,
+            "fail_on_jdbc": 2,
+            "jdbc_seen": 0,
+            "fail_analyze": False,
+            "exited": [],
+            "autocommit_flags": [],
+        }
+    )
+    with pytest.raises(RuntimeError, match="jdbc write failed on table #2"):
+        gold_signals.load_gold_to_postgres(
+            frames,
+            "2018-08-31",
+            settings=cfg,
+            run_id=run_id,
+        )
     assert state["connections"] == 1
     assert state["commits"] == 0
-    assert state["exited"] == [RuntimeError]
+    assert state["exited"] == [None]
+    assert state["autocommit_flags"] == [True]
     assert "analyze" not in ops
+    cleanup_sqls_4 = [stmt for stmt, _ in executed_by_conn[0]]
+    assert len(cleanup_sqls_4) == 2
+    for stmt, table in zip(cleanup_sqls_4, ("customer_signals", "order_signals"), strict=True):
+        assert "DROP TABLE IF EXISTS staging." in stmt
+        assert f"{table}__{expected_suffix}" in stmt
+
+    # Case 5: expected_counts mismatch raises before snapshot_registry upsert/commit and cleans up.
+    jdbc_calls.clear()
+    executed.clear()
+    executed_by_conn.clear()
+    ops.clear()
+    state.update(
+        {
+            "commits": 0,
+            "connections": 0,
+            "fail_on_insert": 0,
+            "insert_seen": 0,
+            "fail_on_jdbc": 0,
+            "jdbc_seen": 0,
+            "fail_analyze": False,
+            "exited": [],
+            "autocommit_flags": [],
+        }
+    )
+    with pytest.raises(RuntimeError, match="PostgreSQL row count mismatch"):
+        gold_signals.load_gold_to_postgres(
+            frames,
+            "2018-08-31",
+            settings=cfg,
+            run_id=run_id,
+            expected_counts={**row_counts, "customer_signals": 99},
+        )
+    assert state["connections"] == 2
+    assert state["commits"] == 0
+    assert state["exited"] == [RuntimeError, None]
+    assert state["autocommit_flags"] == [False, True]
+    assert "analyze" not in ops
+    assert not any("INSERT INTO gold.snapshot_registry" in stmt for stmt, _ in executed_by_conn[0])
+    cleanup_sqls_5 = [stmt for stmt, _ in executed_by_conn[1]]
+    assert len(cleanup_sqls_5) == 4
+    for stmt, table in zip(cleanup_sqls_5, GOLD_TABLE_COLUMNS, strict=True):
+        assert "DROP TABLE IF EXISTS staging." in stmt
+        assert f"{table}__{expected_suffix}" in stmt
 
 
 def test_gold_dq_lifecycle_success_and_failure(
@@ -660,6 +821,7 @@ def test_gold_dq_lifecycle_success_and_failure(
     assert pg_loads[0]["run_id"] == "gold_ok_01"
     assert pg_loads[0]["dataset_version"] == "kaggle_v1"
     assert pg_loads[0]["total_gmv_brl"] == Decimal("1234.50")
+    assert pg_loads[0]["expected_counts"] == good_counts
     assert len(completions) == 1
     assert completions[0]["status"] == "SUCCESS"
     assert completions[0]["orders_count"] == 20
