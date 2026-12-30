@@ -7,7 +7,9 @@ import contextvars
 import json
 import logging
 import os
+import signal
 import sys
+import threading
 import time
 import uuid
 from collections.abc import Iterator, Sequence
@@ -82,9 +84,14 @@ class PrettyConsoleFormatter(logging.Formatter):
         msg = record.getMessage()
         if record.levelno >= logging.ERROR:
             msg = f"{color}{msg}{_ANSI_RESET}"
-        line = f"{_ANSI_DIM}{ts}{_ANSI_RESET} {level} {_ANSI_DIM}[{record.short_name}]{_ANSI_RESET} {msg}"
+        line = (
+            f"{_ANSI_DIM}{ts}{_ANSI_RESET} {level} "
+            f"{_ANSI_DIM}[{record.short_name}]{_ANSI_RESET} {msg}"
+        )
         if record.exc_info:
             line = f"{line}\n{self.formatException(record.exc_info)}"
+        if record.stack_info:
+            line = f"{line}\n{self.formatStack(record.stack_info)}"
         return line
 
 
@@ -169,6 +176,19 @@ def configure_logging(
 def get_logger(name: str) -> logging.Logger:
     """Return a module-scoped logger."""
     return logging.getLogger(name)
+
+
+def install_sigterm_handler(component: str = "Pipeline") -> None:
+    """Register a main-thread SIGTERM handler that logs cleanly and exits with code 143."""
+    if not (hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread()):
+        return
+    logger = get_logger(__name__)
+
+    def _handle_sigterm(signum: int, _frame: Any) -> None:
+        logger.warning("[%s] Received signal %d (SIGTERM); exiting cleanly.", component, signum)
+        raise SystemExit(143)
+
+    signal.signal(signal.SIGTERM, _handle_sigterm)
 
 
 def generate_run_id(prefix: str = "run") -> str:

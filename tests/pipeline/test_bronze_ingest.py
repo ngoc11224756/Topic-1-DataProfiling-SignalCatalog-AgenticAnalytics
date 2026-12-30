@@ -276,7 +276,10 @@ def test_run_bronze_batch_fail_on_corrupt_aborts_before_write(
     _write_all_raw_csvs(raw_dir, include_corrupt=True)
     settings = make_settings()
 
-    # Default behavior (no fail_on_corrupt arg) must fail fast on corrupt CSV rows.
+    partial_counts: dict[str, int] = {}
+    corrupt_counts: dict[str, int] = {}
+    # Default behavior (no fail_on_corrupt arg) must fail fast on corrupt CSV rows
+    # while still populating counts_out / corrupt_counts_out for failure DQ logging.
     with pytest.raises(ValueError, match="corrupt CSV record"):
         run_bronze_batch(
             spark=spark,
@@ -286,9 +289,17 @@ def test_run_bronze_batch_fail_on_corrupt_aborts_before_write(
             max_workers=max_workers,
             run_id=f"test_run_fail_corrupt_{max_workers}",
             output_dir=output_dir,
+            counts_out=partial_counts,
+            corrupt_counts_out=corrupt_counts,
         )
 
     assert not (output_dir / "test_v1" / "orders").exists()
+    assert partial_counts["orders"] == 2
+    assert corrupt_counts["orders"] == 1
+    failure_checks = build_bronze_dq_checks(partial_counts, corrupt_counts)
+    by_key = {(str(c["target_table"]), str(c["rule_name"])): c for c in failure_checks}
+    assert by_key[("bronze.orders", "bronze_corrupt_records")]["passed"] is False
+    assert by_key[("bronze.orders", "bronze_corrupt_records")]["failed_row_count"] == 1
 
 
 def test_run_bronze_stream_rejects_mismatched_landing_headers(
@@ -384,7 +395,7 @@ def test_run_all_main_fails_on_corrupt_by_default(
     monkeypatch.setattr(
         Settings,
         "lake_uri",
-        lambda self, layer, table, dataset_version=None: str(
+        lambda self, layer, table, dataset_version=None, base_uri=None: str(
             output_dir / (dataset_version or self.dataset_version) / table
         ),
     )

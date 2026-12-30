@@ -8,13 +8,15 @@ rather than silently cast to NULL during ingestion.
 from __future__ import annotations
 
 import csv
+import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from src.common.config import Settings, get_settings
+from src.common.config import Settings, get_settings, validate_required_columns
+from src.common.db import make_dq_check
 from src.common.logging_utils import generate_run_id, get_logger
 
 if TYPE_CHECKING:
@@ -150,14 +152,13 @@ def validate_table_columns(table_name: str, columns: list[str]) -> None:
     """Validate that all required columns for a Bronze table are present and unique."""
     if table_name not in EXPECTED_COLUMNS:
         raise ValueError(f"Unknown table '{table_name}'. Expected one of {list(EXPECTED_COLUMNS)}")
-    duplicates = _find_duplicate_columns(columns)
-    if duplicates:
-        raise ValueError(
-            f"Table '{table_name}' contains duplicate column(s): {', '.join(duplicates)}"
-        )
-    missing = sorted(set(EXPECTED_COLUMNS[table_name]) - set(columns))
-    if missing:
-        raise ValueError(f"Table '{table_name}' is missing required columns: {', '.join(missing)}")
+    validate_required_columns(
+        columns,
+        table_name,
+        EXPECTED_COLUMNS[table_name],
+        check_duplicates=True,
+        context="Bronze",
+    )
 
 
 def _build_all_string_schema(columns: list[str]) -> StructType:
@@ -189,6 +190,7 @@ def _count_and_validate_corrupt(
     mode: str,
     fail_on_corrupt: bool,
     batch_id: int | None = None,
+    on_counts: Callable[[int, int], None] | None = None,
 ) -> tuple[int, int]:
     """Count rows and `_corrupt_record` rows in one pass; warn or fail before write."""
     from pyspark.sql import functions as F
@@ -203,6 +205,8 @@ def _count_and_validate_corrupt(
     ).collect()[0]
     row_count = int(stats["row_count"] or 0)
     corrupt_count = int(stats["corrupt_count"] or 0)
+    if on_counts is not None:
+        on_counts(row_count, corrupt_count)
 
     if corrupt_count > 0:
         if batch_id is not None:
@@ -248,6 +252,7 @@ def _ingest_single_table(
     dataset_version: str,
     run_id: str,
     fail_on_corrupt: bool = True,
+    on_counts: Callable[[int, int], None] | None = None,
 ) -> tuple[str, int, int, float]:
     from pyspark import StorageLevel
 
@@ -279,6 +284,7 @@ def _ingest_single_table(
             run_id=run_id,
             mode="batch",
             fail_on_corrupt=fail_on_corrupt,
+            on_counts=on_counts,
         )
 
         df.write.mode("overwrite").parquet(target_uri)
@@ -313,24 +319,24 @@ def build_bronze_dq_checks(
         corrupt = int(corrupt_counts.get(table, 0))
         target = f"bronze.{table}"
         checks.append(
-            {
-                "rule_name": "non_empty_bronze",
-                "target_table": target,
-                "severity": "P0",
-                "passed": rows > 0,
-                "failed_row_count": 0 if rows > 0 else 1,
-                "details": f"Table has {rows} row(s).",
-            }
+            make_dq_check(
+                "non_empty_bronze",
+                target,
+                "P0",
+                rows > 0,
+                0 if rows > 0 else 1,
+                f"Table has {rows} row(s).",
+            )
         )
         checks.append(
-            {
-                "rule_name": "bronze_corrupt_records",
-                "target_table": target,
-                "severity": "P0",
-                "passed": corrupt == 0,
-                "failed_row_count": corrupt,
-                "details": f"Captured {corrupt} corrupt CSV row(s) in {CORRUPT_RECORD_COLUMN}.",
-            }
+            make_dq_check(
+                "bronze_corrupt_records",
+                target,
+                "P0",
+                corrupt == 0,
+                corrupt,
+                f"Captured {corrupt} corrupt CSV row(s) in {CORRUPT_RECORD_COLUMN}.",
+            )
         )
     return checks
 
@@ -344,6 +350,7 @@ def run_bronze_batch(
     run_id: str | None = None,
     output_dir: Path | None = None,
     fail_on_corrupt: bool = True,
+    counts_out: dict[str, int] | None = None,
     corrupt_counts_out: dict[str, int] | None = None,
 ) -> dict[str, int]:
     """Ingest all 9 Olist CSVs as raw strings into MinIO `bronze/<dataset_version>/<table>/`."""
@@ -354,6 +361,7 @@ def run_bronze_batch(
     src_dir = input_dir or cfg.raw_data_dir
     ver = dataset_version or cfg.dataset_version
     active_run_id = run_id or generate_run_id("bronze")
+    base_uri = str(output_dir / ver) if output_dir is not None else None
 
     # Fail fast: verify every CSV exists and satisfies the expected header contract
     tasks: list[tuple[str, str, Path, list[str], str]] = []
@@ -363,17 +371,28 @@ def run_bronze_batch(
             raise FileNotFoundError(f"Missing CSV file: {csv_path}")
         header_cols = read_csv_header(csv_path)
         validate_table_columns(table_name, header_cols)
-        target_uri = (
-            str(output_dir / ver / table_name)
-            if output_dir is not None
-            else cfg.lake_uri("bronze", table_name, dataset_version=ver)
-        )
+        target_uri = cfg.lake_uri("bronze", table_name, dataset_version=ver, base_uri=base_uri)
         tasks.append((table_name, filename, csv_path, header_cols, target_uri))
+
+    out_lock = threading.Lock()
+
+    def _make_recorder(tbl: str) -> Callable[[int, int], None] | None:
+        if counts_out is None and corrupt_counts_out is None:
+            return None
+
+        def _record(row_count: int, corrupt_count: int) -> None:
+            with out_lock:
+                if counts_out is not None:
+                    counts_out[tbl] = row_count
+                if corrupt_counts_out is not None:
+                    corrupt_counts_out[tbl] = corrupt_count
+
+        return _record
 
     results: dict[str, int] = {}
     if max_workers == 1:
         for table_name, filename, csv_path, header_cols, target_uri in tasks:
-            _, row_count, corrupt_count, _ = _ingest_single_table(
+            _, row_count, _, _ = _ingest_single_table(
                 spark=spark,
                 table_name=table_name,
                 filename=filename,
@@ -383,10 +402,9 @@ def run_bronze_batch(
                 dataset_version=ver,
                 run_id=active_run_id,
                 fail_on_corrupt=fail_on_corrupt,
+                on_counts=_make_recorder(table_name),
             )
             results[table_name] = row_count
-            if corrupt_counts_out is not None:
-                corrupt_counts_out[table_name] = corrupt_count
     else:
         worker_count = min(max_workers, len(tasks))
         executor = ThreadPoolExecutor(max_workers=worker_count)
@@ -403,14 +421,13 @@ def run_bronze_batch(
                     ver,
                     active_run_id,
                     fail_on_corrupt,
+                    _make_recorder(table_name),
                 )
                 for table_name, filename, csv_path, header_cols, target_uri in tasks
             ]
             for future in as_completed(futures):
-                table_name, row_count, corrupt_count, _ = future.result()
+                table_name, row_count, _, _ = future.result()
                 results[table_name] = row_count
-                if corrupt_counts_out is not None:
-                    corrupt_counts_out[table_name] = corrupt_count
         except Exception:
             spark.sparkContext.cancelJobGroup(active_run_id)
             executor.shutdown(wait=True, cancel_futures=True)
@@ -468,11 +485,8 @@ def run_bronze_stream(
             )
     schema = _build_all_string_schema(header_cols)
 
-    target_uri = (
-        str(output_dir / ver / table_name)
-        if output_dir is not None
-        else cfg.lake_uri("bronze", table_name, dataset_version=ver)
-    )
+    base_uri = str(output_dir / ver) if output_dir is not None else None
+    target_uri = cfg.lake_uri("bronze", table_name, dataset_version=ver, base_uri=base_uri)
     checkpoint_uri = (
         str(checkpoint_dir / ver / table_name)
         if checkpoint_dir is not None

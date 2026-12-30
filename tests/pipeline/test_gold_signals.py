@@ -11,8 +11,8 @@ import pytest
 pytest.importorskip("pyspark")
 
 from src.pipeline.gold_signals import (
+    GOLD_PRIMARY_KEYS,
     GOLD_TABLE_COLUMNS,
-    GOLD_TABLES,
     build_gold_signals,
     check_gold_signals,
     evaluate_gold_dq,
@@ -90,11 +90,12 @@ def _build(
     tables = build_gold_signals(spark, silver, "2018-08-31")
     for name, expected_cols in GOLD_TABLE_COLUMNS.items():
         assert tuple(tables[name].columns) == expected_cols
-    _, checks = evaluate_gold_dq(spark, tables)
+    dq_result = evaluate_gold_dq(spark, tables)
+    checks = dq_result.checks
     check_gold_signals(spark, tables)
     data = {
         name: {r[key]: r.asDict() for r in tables[name].collect()}
-        for name, (key, _) in GOLD_TABLES.items()
+        for name, key in GOLD_PRIMARY_KEYS.items()
     }
     return data, checks
 
@@ -271,7 +272,9 @@ def test_product_median_price_and_main_seller(spark: Any) -> None:
     tables = build_gold_signals(spark, silver, "2018-08-31")
     for name, expected_cols in GOLD_TABLE_COLUMNS.items():
         assert tuple(tables[name].columns) == expected_cols
-    _, checks = evaluate_gold_dq(spark, tables)
+    dq_result = evaluate_gold_dq(spark, tables)
+    checks = dq_result.checks
+    assert dq_result.total_gmv_brl == Decimal("950.00")
     assert all(chk["passed"] for chk in checks)
 
     products = {r["product_id"]: r.asDict() for r in tables["product_signals"].collect()}
@@ -342,7 +345,7 @@ def test_evaluate_gold_dq_expected_checks(spark: Any) -> None:
         assert chk["passed"] is True
 
     by_pair = {(chk["target_table"], chk["rule_name"]): chk for chk in checks}
-    for table in GOLD_TABLES:
+    for table in GOLD_PRIMARY_KEYS:
         target = f"gold.{table}"
         for rule in ("non_empty_table", "null_primary_key", "pk_unique", "value_range_valid"):
             assert by_pair[(target, rule)]["severity"] == "P0"
@@ -450,7 +453,9 @@ def test_monetary_reconcile_silver_detects_items_price_drift(spark: Any) -> None
     }
 
     tables = build_gold_signals(spark, silver, "2018-08-31")
-    _, checks = evaluate_gold_dq(spark, tables)
+    dq_result = evaluate_gold_dq(spark, tables)
+    checks = dq_result.checks
+    assert dq_result.total_gmv_brl == Decimal("120.00")
     reconcile = next(chk for chk in checks if chk["rule_name"] == "monetary_reconcile_silver")
     assert reconcile["severity"] == "P0"
     assert reconcile["passed"] is False

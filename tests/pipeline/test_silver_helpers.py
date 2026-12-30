@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from src.common import db
 from src.common.config import Settings
 from src.common.logging_utils import (
     JsonLogFormatter,
@@ -33,11 +34,10 @@ from src.pipeline.silver import (
     SilverRunReport,
     SilverTableStats,
     build_silver_dq_checks,
-    canonicalize_category_en,
+    complete_silver_dq_run,
     dq_logging,
     fail_silver_dq_run,
-    log_silver_dq_to_postgres,
-    resolve_layer_uri,
+    start_silver_dq_run,
 )
 from src.pipeline.silver.helpers import log_table_stats, table_status_badge
 
@@ -56,26 +56,6 @@ def test_extra_category_translations_are_exact() -> None:
         "pc_gamer": "pc_gamer",
         "portateis_cozinha_e_preparadores_de_alimentos": "portable_kitchen_and_food_preparers",
     }
-
-
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("home_confort", "home_comfort"),
-        ("home_confort_2", "home_comfort_2"),
-        ("fashio_female_clothing", "fashion_female_clothing"),
-        ("costruction_tools_garden", "construction_tools_garden"),
-        ("costruction_tools_tools", "construction_tools_tools"),
-        ("arts_and_craftmanship", "arts_and_craftsmanship"),
-        ("  HOME_COMFORT_2  ", "home_comfort_2"),
-        ("health_beauty", "health_beauty"),
-        ("", None),
-        ("   ", None),
-        (None, None),
-    ],
-)
-def test_canonicalize_category_en(raw: str | None, expected: str | None) -> None:
-    assert canonicalize_category_en(raw) == expected
 
 
 def test_brazil_bbox_includes_fernando_de_noronha_and_excludes_outliers() -> None:
@@ -109,22 +89,8 @@ def test_silver_config_validation() -> None:
         SilverConfig(max_zip_coord_spread_km=0)
 
 
-def test_resolve_layer_uri_and_run_context(make_settings: Callable[..., Settings]) -> None:
+def test_silver_run_context_uris(make_settings: Callable[..., Settings]) -> None:
     cfg = make_settings(dataset_version="kaggle_v1")
-    assert (
-        resolve_layer_uri("silver", "orders", "kaggle_v1", cfg)
-        == "s3a://olist-lake/silver/kaggle_v1/orders"
-    )
-    assert (
-        resolve_layer_uri(
-            "silver",
-            "orders",
-            "kaggle_v1",
-            cfg,
-            base_uri="file:///tmp/custom_silver/",
-        )
-        == "file:///tmp/custom_silver/orders"
-    )
 
     default_ctx = SilverRunContext(
         dataset_version="kaggle_v1",
@@ -133,6 +99,8 @@ def test_resolve_layer_uri_and_run_context(make_settings: Callable[..., Settings
         silver_cfg=SilverConfig(),
         settings=cfg,
     )
+    assert default_ctx.resolved_bronze_base == "s3a://olist-lake/bronze/kaggle_v1"
+    assert default_ctx.resolved_silver_base == "s3a://olist-lake/silver/kaggle_v1"
     assert default_ctx.bronze_uri("geolocation") == "s3a://olist-lake/bronze/kaggle_v1/geolocation"
     assert (
         default_ctx.silver_uri("dim_geolocation")
@@ -156,6 +124,8 @@ def test_resolve_layer_uri_and_run_context(make_settings: Callable[..., Settings
         bronze_base_uri="file:///tmp/b/",
         silver_base_uri="file:///tmp/s/",
     )
+    assert override_ctx.resolved_bronze_base == "file:///tmp/b"
+    assert override_ctx.resolved_silver_base == "file:///tmp/s"
     assert override_ctx.bronze_uri("orders") == "file:///tmp/b/orders"
     assert override_ctx.quarantine_uri("orders") == "file:///tmp/s/_quarantine/orders"
 
@@ -184,11 +154,10 @@ def test_silver_report_serialization_and_status_escalation(
         total_elapsed_s=2.34567,
     )
     assert report.row_counts == {"orders": 7}
-    data: dict[str, Any] = report.to_dict()
-    assert data["run_id"] == "silver_test_01"
-    assert data["total_elapsed_s"] == 2.346
-    assert data["tables"]["orders"]["null_pk_quarantined"] == 1
-    assert data["tables"]["orders"]["orphan_fk_rows"] == 2
+    stats_dict: dict[str, Any] = stats.to_dict()
+    assert stats_dict["null_pk_quarantined"] == 1
+    assert stats_dict["orphan_fk_rows"] == 2
+    assert stats_dict["elapsed_s"] == 1.235
     assert "dim_geolocation" in SILVER_TABLES
     assert "orders" in SILVER_TABLES
 
@@ -236,13 +205,14 @@ def test_silver_dq_checks_and_lifecycle(
         recorded_completions.append(kw)
         return len(kw.get("checks", ()))
 
-    monkeypatch.setattr(dq_logging, "complete_pipeline_run", _fake_complete)
+    monkeypatch.setattr(db, "complete_pipeline_run", _fake_complete)
 
-    assert log_silver_dq_to_postgres(report, settings=cfg) == 5
+    start_silver_dq_run(report.run_id, report.dataset_version, settings=cfg)
+    assert complete_silver_dq_run(report, settings=cfg) == 5
     assert len(recorded_starts) == 1
     assert recorded_starts[0]["as_of_date"] == cfg.as_of_date
     assert recorded_completions[0]["status"] == "WARN"
-    assert "2 failed P0 quarantine check(s)" in recorded_completions[0]["notes"]
+    assert "2 failed P0 check(s)" in recorded_completions[0]["notes"]
     assert recorded_completions[0]["orders_count"] == 7
     assert len(recorded_completions[0]["checks"]) == 5
 
@@ -255,7 +225,13 @@ def test_silver_dq_checks_and_lifecycle(
         tables={"orders": clean_stats},
         total_elapsed_s=1.1,
     )
-    assert log_silver_dq_to_postgres(clean_report, settings=cfg, as_of_date="2018-06-30") == 5
+    start_silver_dq_run(
+        clean_report.run_id,
+        clean_report.dataset_version,
+        settings=cfg,
+        as_of_date="2018-06-30",
+    )
+    assert complete_silver_dq_run(clean_report, settings=cfg) == 5
     assert len(recorded_starts) == 2
     assert recorded_starts[1]["as_of_date"] == "2018-06-30"
     assert recorded_completions[1]["status"] == "SUCCESS"
@@ -330,7 +306,7 @@ def test_fail_silver_dq_run_records_partial_checks_and_never_masks_error(
         recorded.append(kw)
         return len(kw.get("checks", ()))
 
-    monkeypatch.setattr(dq_logging, "complete_pipeline_run", _fake_complete)
+    monkeypatch.setattr(db, "complete_pipeline_run", _fake_complete)
 
     fail_silver_dq_run(
         run_id="silver_fail_01",
@@ -347,7 +323,7 @@ def test_fail_silver_dq_run_records_partial_checks_and_never_masks_error(
     def _boom(**_: Any) -> int:
         raise RuntimeError("pg down")
 
-    monkeypatch.setattr(dq_logging, "complete_pipeline_run", _boom)
+    monkeypatch.setattr(db, "complete_pipeline_run", _boom)
     with caplog.at_level(logging.WARNING):
         fail_silver_dq_run(
             run_id="silver_fail_02",

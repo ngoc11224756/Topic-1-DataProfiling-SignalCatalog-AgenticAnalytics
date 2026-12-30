@@ -11,9 +11,10 @@ from typing import Any
 
 import pytest
 
+from src.common import db
 from src.common.config import PROJECT_ROOT, Settings
 from src.pipeline import gold_signals, run_all
-from src.pipeline.gold_signals import GOLD_TABLE_COLUMNS, GOLD_TABLES
+from src.pipeline.gold_signals import GOLD_PRIMARY_KEYS, GOLD_TABLE_COLUMNS, GoldDQResult
 
 GOLD_VIEWS: tuple[str, ...] = (
     "v_customer_actions",
@@ -175,7 +176,7 @@ def test_004_migration_matches_gold_table_columns() -> None:
         cols, pk_def = _extract_create_table_columns(sql_text, "gold", table)
         cols += re.findall(rf"ALTER TABLE gold\.{table} ADD COLUMN IF NOT EXISTS (\w+)", added_sql)
         assert tuple(cols) == expected_cols, f"Column mismatch for gold.{table}"
-        entity_key = GOLD_TABLES[table][0]
+        entity_key = GOLD_PRIMARY_KEYS[table]
         assert re.search(
             rf"PRIMARY\s+KEY\s*\(\s*as_of_date\s*,\s*{re.escape(entity_key)}\s*\)",
             pk_def,
@@ -794,11 +795,19 @@ def test_gold_dq_lifecycle_success_and_failure(
         return dict(good_counts)
 
     monkeypatch.setattr(gold_signals, "_build_gold_signals_with_base", _fake_build_with_base)
-    monkeypatch.setattr(gold_signals, "evaluate_gold_dq", lambda _s, _t: (good_counts, good_checks))
+    monkeypatch.setattr(
+        gold_signals,
+        "evaluate_gold_dq",
+        lambda _s, _t: GoldDQResult(
+            counts=good_counts,
+            checks=good_checks,
+            total_gmv_brl=Decimal("1234.50"),
+        ),
+    )
     monkeypatch.setattr(gold_signals, "load_gold_to_postgres", _fake_load_pg)
     monkeypatch.setattr(gold_signals, "start_pipeline_run", lambda **kw: starts.append(kw))
     monkeypatch.setattr(
-        gold_signals,
+        db,
         "complete_pipeline_run",
         lambda **kw: completions.append(kw) or len(kw.get("checks", ())),
     )
@@ -862,26 +871,29 @@ def test_gold_dq_lifecycle_success_and_failure(
     assert all(df.unpersisted for df in fake_frames.values())
     assert all(df.unpersisted for df in fake_base_frames)
 
-    # PG row-count mismatch must raise RuntimeError, skip MinIO Parquet writes, and mark FAILED.
+    # post_pg_load failure must mark gold_run_id as FAILED and unpersist cached frames.
     events.clear()
     starts.clear()
     completions.clear()
-    monkeypatch.setattr(
-        gold_signals,
-        "load_gold_to_postgres",
-        lambda _t, _a, **_kw: {**good_counts, "customer_signals": 9},
-    )
-    with pytest.raises(RuntimeError, match="PostgreSQL row count mismatch"):
+    monkeypatch.setattr(gold_signals, "load_gold_to_postgres", _fake_load_pg)
+
+    def _post_load_boom() -> None:
+        events.append("post_pg_load")
+        raise RuntimeError("city_ref refresh failed")
+
+    with pytest.raises(RuntimeError, match="city_ref refresh failed"):
         gold_signals.run_gold_signals(
             _FakeSpark(),  # type: ignore[arg-type]
             dataset_version="kaggle_v1",
             as_of_date="2018-08-31",
             settings=cfg,
-            run_id="gold_pg_mismatch_01",
+            run_id="gold_post_pg_fail_01",
+            post_pg_load=_post_load_boom,
         )
-    assert not any(ev.startswith("parquet:") for ev in events)
+    assert "post_pg_load" in events
     assert len(completions) == 1
     assert completions[0]["status"] == "FAILED"
+    assert "city_ref refresh failed" in completions[0]["notes"]
     assert all(df.unpersisted for df in fake_frames.values())
     assert all(df.unpersisted for df in fake_base_frames)
 
@@ -891,7 +903,7 @@ def test_gold_dq_lifecycle_success_and_failure(
     completions.clear()
     monkeypatch.setattr(gold_signals, "load_gold_to_postgres", _fake_load_pg)
 
-    def _interrupt(_s: Any, _t: Any) -> tuple[dict[str, int], list[dict[str, object]]]:
+    def _interrupt(_s: Any, _t: Any) -> GoldDQResult:
         raise KeyboardInterrupt("user cancel")
 
     monkeypatch.setattr(gold_signals, "evaluate_gold_dq", _interrupt)
@@ -924,7 +936,15 @@ def test_gold_dq_lifecycle_success_and_failure(
             "details": "gold=99, silver=100, diff=-1",
         }
     ]
-    monkeypatch.setattr(gold_signals, "evaluate_gold_dq", lambda _s, _t: (good_counts, bad_checks))
+    monkeypatch.setattr(
+        gold_signals,
+        "evaluate_gold_dq",
+        lambda _s, _t: GoldDQResult(
+            counts=good_counts,
+            checks=bad_checks,
+            total_gmv_brl=Decimal("99"),
+        ),
+    )
 
     with pytest.raises(ValueError, match="monetary_reconcile_silver"):
         gold_signals.run_gold_signals(
@@ -946,7 +966,7 @@ def test_gold_dq_lifecycle_success_and_failure(
     def _boom(**_: Any) -> int:
         raise RuntimeError("pg unavailable")
 
-    monkeypatch.setattr(gold_signals, "complete_pipeline_run", _boom)
+    monkeypatch.setattr(db, "complete_pipeline_run", _boom)
     with caplog.at_level(logging.WARNING):
         with pytest.raises(ValueError, match="monetary_reconcile_silver"):
             gold_signals.run_gold_signals(

@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, TypeVar
+from urllib.parse import quote
 
 import psycopg
 from psycopg import sql
@@ -23,9 +24,18 @@ _RETRYABLE_PG_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
 def get_connection(
     settings: Settings | None = None,
     connect_timeout: int = 10,
+    *,
+    user: str | None = None,
+    password: str | None = None,
 ) -> psycopg.Connection[Any]:
     cfg = settings or get_settings()
-    return psycopg.connect(cfg.psycopg_dsn, connect_timeout=connect_timeout)
+    return psycopg.connect(
+        **cfg.psycopg_connect_kwargs(
+            user=user,
+            password=password,
+            connect_timeout=connect_timeout,
+        )
+    )
 
 
 def run_with_pg_retry(
@@ -59,8 +69,10 @@ def run_with_pg_retry(
 
 def yoyo_database_url(settings: Settings | None = None) -> str:
     cfg = settings or get_settings()
+    encoded_user = quote(cfg.postgres_user, safe="")
+    encoded_password = quote(cfg.postgres_password, safe="")
     return (
-        f"postgresql+psycopg://{cfg.postgres_user}:{cfg.postgres_password}"
+        f"postgresql+psycopg://{encoded_user}:{encoded_password}"
         f"@{cfg.postgres_host}:{cfg.postgres_port}/{cfg.postgres_db}"
     )
 
@@ -145,6 +157,10 @@ def apply_migrations(
         return applied_ids
 
     applied_ids = run_with_pg_retry(_op)
+    if applied_ids:
+        logger.info("[yoyo] Applied migrations: %s", ", ".join(applied_ids))
+    else:
+        logger.info("[yoyo] PostgreSQL migrations already up to date.")
     apply_repeatable_views(views_dir=mig_dir / "views", settings=cfg)
     sync_agent_reader_password(cfg)
     return applied_ids
@@ -176,49 +192,23 @@ def start_pipeline_run(
     run_with_pg_retry(_op)
 
 
-def finish_pipeline_run(
-    run_id: str,
-    status: str,
-    orders_count: int | None = None,
-    customers_count: int | None = None,
-    notes: str | None = None,
-    settings: Settings | None = None,
-) -> None:
-    complete_pipeline_run(
-        run_id=run_id,
-        status=status,
-        checks=(),
-        orders_count=orders_count,
-        customers_count=customers_count,
-        notes=notes,
-        settings=settings,
-    )
-
-
-def log_dq_check(
-    run_id: str,
+def make_dq_check(
     rule_name: str,
     target_table: str,
     severity: str,
     passed: bool,
     failed_row_count: int,
     details: str,
-    settings: Settings | None = None,
-) -> None:
-    log_dq_checks_batch(
-        run_id=run_id,
-        checks=[
-            {
-                "rule_name": rule_name,
-                "target_table": target_table,
-                "severity": severity,
-                "passed": passed,
-                "failed_row_count": failed_row_count,
-                "details": details,
-            }
-        ],
-        settings=settings,
-    )
+) -> dict[str, object]:
+    """Build a normalized DQ check dict for `dq.dq_check_results`."""
+    return {
+        "rule_name": rule_name,
+        "target_table": target_table,
+        "severity": severity,
+        "passed": bool(passed),
+        "failed_row_count": int(failed_row_count),
+        "details": details,
+    }
 
 
 def _dq_check_rows(
@@ -245,26 +235,6 @@ _INSERT_DQ_CHECK_SQL = """
         passed, failed_row_count, details
     ) VALUES (%s, %s, %s, %s, %s, %s, %s);
 """
-
-
-def log_dq_checks_batch(
-    run_id: str,
-    checks: Sequence[Mapping[str, Any]],
-    settings: Settings | None = None,
-) -> int:
-    rows = _dq_check_rows(run_id, checks)
-    if not rows:
-        return 0
-    cfg = settings or get_settings()
-
-    def _op() -> int:
-        with get_connection(cfg) as conn:
-            with conn.cursor() as cur:
-                cur.executemany(_INSERT_DQ_CHECK_SQL, rows)
-            conn.commit()
-        return len(rows)
-
-    return run_with_pg_retry(_op)
 
 
 def complete_pipeline_run(
@@ -308,6 +278,95 @@ def complete_pipeline_run(
     return run_with_pg_retry(_op)
 
 
+def finalize_dq_run(
+    *,
+    stage: str,
+    run_id: str,
+    checks: Sequence[Mapping[str, Any]],
+    elapsed_s: float,
+    settings: Settings,
+    orders_count: int | None = None,
+    customers_count: int | None = None,
+    warn_on_p0_fail: bool = True,
+    detail: str | None = None,
+) -> tuple[str, int]:
+    """Persist DQ checks and finalize a SUCCESS/WARN pipeline run."""
+    p0_failed = sum(1 for c in checks if c["severity"] == "P0" and not c["passed"])
+    status = "WARN" if (warn_on_p0_fail and p0_failed > 0) else "SUCCESS"
+    detail_part = f"{detail}, " if detail else ""
+    if status == "WARN":
+        notes = (
+            f"{stage} completed with {p0_failed} failed P0 check(s) "
+            f"in {elapsed_s:.2f}s ({detail_part}{len(checks)} DQ checks logged)."
+        )
+    else:
+        notes = (
+            f"{stage} completed in {elapsed_s:.2f}s ({detail_part}{len(checks)} DQ checks logged)."
+        )
+
+    checks_written = complete_pipeline_run(
+        run_id=run_id,
+        status=status,
+        checks=checks,
+        orders_count=orders_count,
+        customers_count=customers_count,
+        notes=notes,
+        settings=settings,
+    )
+    if status == "WARN":
+        logger.warning(
+            "[%s] run_id=%s logged %d DQ check(s) to PostgreSQL (status=WARN, p0_failed=%d).",
+            stage,
+            run_id,
+            checks_written,
+            p0_failed,
+        )
+    else:
+        logger.info(
+            "[%s] run_id=%s logged %d DQ check(s) to PostgreSQL.",
+            stage,
+            run_id,
+            checks_written,
+        )
+    return status, checks_written
+
+
+def record_dq_failure(
+    *,
+    stage: str,
+    run_id: str,
+    error: BaseException,
+    elapsed_s: float,
+    settings: Settings,
+    checks: Sequence[Mapping[str, Any]] = (),
+    orders_count: int | None = None,
+    customers_count: int | None = None,
+    context_detail: str | None = None,
+) -> None:
+    """Record FAILED status (and partial checks) without masking the original error."""
+    ctx_part = f" ({context_detail})" if context_detail else ""
+    note = f"{stage} failed after {elapsed_s:.2f}s{ctx_part}: {type(error).__name__}: {error}"[
+        :2000
+    ]
+    try:
+        complete_pipeline_run(
+            run_id=run_id,
+            status="FAILED",
+            checks=checks,
+            orders_count=orders_count,
+            customers_count=customers_count,
+            notes=note,
+            settings=settings,
+        )
+    except Exception as db_exc:
+        logger.warning(
+            "[%s] run_id=%s failed to record FAILED DQ status in PostgreSQL: %s",
+            stage,
+            run_id,
+            db_exc,
+        )
+
+
 def mark_stale_runs_failed(
     stale_minutes: int = 180,
     settings: Settings | None = None,
@@ -344,11 +403,7 @@ def mark_stale_runs_failed(
 
 def main() -> None:
     configure_logging()
-    applied = apply_migrations()
-    if applied:
-        logger.info("[yoyo] Applied migrations: %s", ", ".join(applied))
-    else:
-        logger.info("[yoyo] Database is up to date.")
+    apply_migrations()
 
 
 if __name__ == "__main__":

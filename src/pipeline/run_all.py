@@ -24,19 +24,30 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import signal
-import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
-from src.common.config import get_settings, positive_int
-from src.common.db import apply_migrations, complete_pipeline_run, start_pipeline_run
+from src.common.config import (
+    SERVING_DATASET_VERSION,
+    ensure_serving_version,
+    get_settings,
+    positive_int,
+)
+from src.common.db import (
+    apply_migrations,
+    finalize_dq_run,
+    mark_stale_runs_failed,
+    record_dq_failure,
+    start_pipeline_run,
+)
 from src.common.logging_utils import (
     bind_log_context,
     configure_logging,
     format_summary_table,
     generate_run_id,
     get_logger,
+    install_sigterm_handler,
 )
 from src.common.spark_pg import get_spark
 from src.pipeline.bronze_ingest import (
@@ -47,10 +58,6 @@ from src.pipeline.bronze_ingest import (
 from src.pipeline.silver import DEFAULT_MAX_RECORDS_PER_FILE
 
 logger = get_logger(__name__)
-
-
-def _handle_sigterm(signum: int, frame: object) -> None:
-    raise SystemExit(143)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -69,7 +76,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--dataset-version",
-        default=cfg.dataset_version,
+        default=None,
         help="Version prefix in MinIO (e.g., kaggle_v1, eval_injected_v1).",
     )
     parser.add_argument(
@@ -172,21 +179,39 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=False,
         help="Skip refreshing gold.city_ref after Gold PostgreSQL load.",
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--reap-stale-minutes",
+        type=int,
+        default=180,
+        help=(
+            "Mark RUNNING dq.pipeline_runs rows older than this many minutes as FAILED "
+            "before starting (0 disables reaping; default: 180)."
+        ),
+    )
+    args = parser.parse_args(argv)
+    if args.reap_stale_minutes < 0:
+        parser.error(
+            f"--reap-stale-minutes must be >= 0 (0 disables), got {args.reap_stale_minutes}"
+        )
+    if args.dataset_version is None:
+        args.dataset_version = "sample_v1" if args.sample else cfg.dataset_version
+    elif args.sample and args.dataset_version == SERVING_DATASET_VERSION:
+        raise ValueError(
+            f"--sample cannot be combined with serving dataset_version="
+            f"{SERVING_DATASET_VERSION!r}. Use --dataset-version sample_v1 (or omit it)."
+        )
+    return args
 
 
 def main(argv: list[str] | None = None) -> None:
     configure_logging()
-    if hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread():
-        signal.signal(signal.SIGTERM, _handle_sigterm)
+    install_sigterm_handler("Pipeline")
     args = parse_args(argv)
     if args.mode == "stream" and args.stage != "bronze":
         raise ValueError("--mode stream is only supported with --stage bronze.")
     if args.stage in {"gold", "silver-gold", "all"} and not args.skip_pg_load:
         # Kiểm tra trước khi chạy Bronze/Silver để không mất công rồi mới báo lỗi.
-        from src.pipeline.gold_signals import ensure_serving_version
-
-        ensure_serving_version("sample" if args.sample else args.dataset_version)
+        ensure_serving_version(args.dataset_version)
 
     cfg = get_settings()
     run_prefix = "bronze_stream" if args.mode == "stream" else args.stage.replace("-", "_")
@@ -220,13 +245,22 @@ def main(argv: list[str] | None = None) -> None:
             or (runs_gold and (not args.skip_pg_load or not args.skip_dq_log))
         )
         if needs_pg and not args.skip_migrate:
-            applied = apply_migrations(settings=cfg)
-            if applied:
-                logger.info("[yoyo] run_id=%s applied=%s", run_id, ", ".join(applied))
-            else:
-                logger.info("[yoyo] run_id=%s PostgreSQL migrations already up to date.", run_id)
+            apply_migrations(settings=cfg)
         else:
             logger.info("[yoyo] run_id=%s skipping PostgreSQL migrations.", run_id)
+
+        if needs_pg and args.reap_stale_minutes > 0:
+            reaped = mark_stale_runs_failed(
+                stale_minutes=args.reap_stale_minutes,
+                settings=cfg,
+            )
+            if reaped > 0:
+                logger.warning(
+                    "[Pipeline] run_id=%s reaped %d stale RUNNING pipeline run(s) (> %d min).",
+                    run_id,
+                    reaped,
+                    args.reap_stale_minutes,
+                )
 
         spark = get_spark(settings=cfg)
         try:
@@ -260,8 +294,9 @@ def main(argv: list[str] | None = None) -> None:
                         settings=cfg,
                     )
                     bronze_dq_started = True
+                partial_counts: dict[str, int] = {}
+                corrupt_counts: dict[str, int] = {}
                 try:
-                    corrupt_counts: dict[str, int] = {}
                     counts = run_bronze_batch(
                         spark,
                         input_dir=input_dir,
@@ -270,54 +305,35 @@ def main(argv: list[str] | None = None) -> None:
                         max_workers=args.max_workers,
                         run_id=bronze_run_id,
                         fail_on_corrupt=args.fail_on_corrupt,
+                        counts_out=partial_counts,
                         corrupt_counts_out=corrupt_counts,
                     )
                     bronze_elapsed_s = time.monotonic() - bronze_started_at
                     if bronze_dq_started:
                         bronze_checks = build_bronze_dq_checks(counts, corrupt_counts)
-                        p0_failed = sum(
-                            1 for c in bronze_checks if c["severity"] == "P0" and not c["passed"]
-                        )
-                        bronze_status = "WARN" if p0_failed > 0 else "SUCCESS"
-                        bronze_notes = (
-                            f"Bronze completed with {p0_failed} failed P0 check(s) "
-                            f"in {bronze_elapsed_s:.2f}s ({len(bronze_checks)} DQ checks logged)."
-                            if p0_failed > 0
-                            else (
-                                f"Bronze completed in {bronze_elapsed_s:.2f}s "
-                                f"({len(bronze_checks)} DQ checks logged)."
-                            )
-                        )
-                        complete_pipeline_run(
+                        finalize_dq_run(
+                            stage="Bronze",
                             run_id=bronze_run_id,
-                            status=bronze_status,
                             checks=bronze_checks,
+                            elapsed_s=bronze_elapsed_s,
+                            settings=cfg,
                             orders_count=counts.get("orders"),
                             customers_count=counts.get("customers"),
-                            notes=bronze_notes,
-                            settings=cfg,
+                            warn_on_p0_fail=True,
                         )
                         bronze_dq_started = False
                 except BaseException as exc:
                     if bronze_dq_started:
-                        fail_note = (
-                            f"Bronze failed after {time.monotonic() - bronze_started_at:.2f}s: "
-                            f"{type(exc).__name__}: {exc}"
-                        )[:2000]
-                        try:
-                            complete_pipeline_run(
-                                run_id=bronze_run_id,
-                                status="FAILED",
-                                notes=fail_note,
-                                settings=cfg,
-                            )
-                        except Exception as db_exc:
-                            logger.warning(
-                                "[Bronze] run_id=%s failed to record FAILED DQ status "
-                                "in PostgreSQL: %s",
-                                bronze_run_id,
-                                db_exc,
-                            )
+                        record_dq_failure(
+                            stage="Bronze",
+                            run_id=bronze_run_id,
+                            error=exc,
+                            elapsed_s=time.monotonic() - bronze_started_at,
+                            settings=cfg,
+                            checks=build_bronze_dq_checks(partial_counts, corrupt_counts),
+                            orders_count=partial_counts.get("orders"),
+                            customers_count=partial_counts.get("customers"),
+                        )
                     raise
 
                 total_rows = sum(counts.values())
@@ -329,7 +345,7 @@ def main(argv: list[str] | None = None) -> None:
                         title=(
                             f"[Bronze] Run Summary | run_id={bronze_run_id} "
                             f"| version={args.dataset_version} "
-                            f"| uri=s3a://{cfg.minio_bucket}/bronze/{args.dataset_version}/"
+                            f"| uri={cfg.layer_root('bronze', args.dataset_version)}/"
                         ),
                         headers=("Table", "Rows"),
                         rows=bronze_rows,
@@ -363,6 +379,36 @@ def main(argv: list[str] | None = None) -> None:
             if runs_gold:
                 from src.pipeline.gold_signals import run_gold_signals
 
+                post_pg_load: Callable[[], None] | None = None
+                if not args.skip_pg_load and not args.skip_location_ref:
+
+                    def _refresh_location_ref() -> None:
+                        from src.pipeline.location_ref import (
+                            build_city_ref_from_spark,
+                            sync_location_ref_to_postgres,
+                        )
+
+                        cities = build_city_ref_from_spark(
+                            spark,
+                            cfg.lake_uri("silver", "customers", args.dataset_version),
+                            cfg.lake_uri("silver", "sellers", args.dataset_version),
+                            run_id=gold_run_id,
+                        )
+                        loc_result = sync_location_ref_to_postgres(
+                            cities,
+                            args.dataset_version,
+                            settings=cfg,
+                            run_id=gold_run_id,
+                        )
+                        logger.info(
+                            "[Pipeline] Location ref refreshed run_id=%s version=%s cities=%d",
+                            gold_run_id,
+                            args.dataset_version,
+                            loc_result["cities_loaded"],
+                        )
+
+                    post_pg_load = _refresh_location_ref
+
                 gold_counts = run_gold_signals(
                     spark,
                     dataset_version=args.dataset_version,
@@ -371,6 +417,7 @@ def main(argv: list[str] | None = None) -> None:
                     load_pg=not args.skip_pg_load,
                     log_dq=not args.skip_dq_log,
                     run_id=gold_run_id,
+                    post_pg_load=post_pg_load,
                 )
                 logger.info(
                     "[Pipeline] Gold signals complete run_id=%s version=%s as_of=%s "
@@ -382,27 +429,6 @@ def main(argv: list[str] | None = None) -> None:
                     sum(gold_counts.values()),
                     not args.skip_pg_load,
                 )
-                if not args.skip_pg_load and not args.skip_location_ref:
-                    from src.pipeline.location_ref import (
-                        build_city_ref_from_spark,
-                        sync_location_ref_to_postgres,
-                    )
-
-                    cities = build_city_ref_from_spark(
-                        spark,
-                        cfg.lake_uri("silver", "customers", args.dataset_version),
-                        cfg.lake_uri("silver", "sellers", args.dataset_version),
-                        run_id=gold_run_id,
-                    )
-                    loc_result = sync_location_ref_to_postgres(
-                        cities, args.dataset_version, settings=cfg, run_id=gold_run_id
-                    )
-                    logger.info(
-                        "[Pipeline] Location ref refreshed run_id=%s version=%s cities=%d",
-                        gold_run_id,
-                        args.dataset_version,
-                        loc_result["cities_loaded"],
-                    )
 
             elapsed_s = time.monotonic() - started_at
             logger.info(

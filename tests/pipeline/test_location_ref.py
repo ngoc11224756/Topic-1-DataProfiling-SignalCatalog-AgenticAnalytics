@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import psycopg
 import pytest
 
+from src.common import db
 from src.common.config import Settings
 from src.common.location import CityRef, normalize_city_py
 from src.pipeline import location_ref
@@ -389,6 +391,47 @@ def test_sync_location_ref_to_postgres_does_not_commit_on_error(
 
     assert state["commit_count"] == 0
     assert state["exit_exc_types"] == [RuntimeError]
+
+
+def test_sync_location_ref_rejects_non_serving_version_and_retries_transient_error(
+    monkeypatch: pytest.MonkeyPatch,
+    make_settings: Callable[..., Settings],
+) -> None:
+    cfg = make_settings(dataset_version="kaggle_v1")
+    sample_cities = [CityRef("saopaulo", "SP", "São Paulo", 10, 5, True)]
+
+    def _unexpected_conn(_: Any = None) -> Any:
+        raise AssertionError("get_connection must not be called for non-serving version")
+
+    monkeypatch.setattr(location_ref, "get_connection", _unexpected_conn)
+    with pytest.raises(ValueError, match="--skip-pg-load"):
+        sync_location_ref_to_postgres(sample_cities, dataset_version="sample_v1", settings=cfg)
+
+    called: list[str] = []
+    monkeypatch.setattr(location_ref, "get_settings", lambda: cfg)
+    monkeypatch.setattr(location_ref, "apply_migrations", lambda **_: called.append("migrate"))
+    with pytest.raises(ValueError, match="--skip-pg-load"):
+        location_ref.main(["--dataset-version", "eval_injected_v1"])
+    assert called == []
+
+    sleeps: list[float] = []
+    monkeypatch.setattr(db.time, "sleep", sleeps.append)
+    fake_get_conn, state = _make_fake_pg()
+    attempts = 0
+
+    def _flaky_get_connection(settings: Any = None) -> Any:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise psycopg.OperationalError("transient disconnect")
+        return fake_get_conn(settings)
+
+    monkeypatch.setattr(location_ref, "get_connection", _flaky_get_connection)
+    counts = sync_location_ref_to_postgres(sample_cities, dataset_version="kaggle_v1", settings=cfg)
+    assert counts == {"cities_loaded": 1}
+    assert attempts == 2
+    assert sleeps == [0.5]
+    assert state["commit_count"] == 1
 
 
 def test_parse_args_defaults_and_overrides(

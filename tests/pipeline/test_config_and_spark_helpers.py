@@ -11,7 +11,12 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from src.common.config import DEFAULT_SPARK_PACKAGES, get_settings
+from src.common.config import (
+    DEFAULT_SPARK_PACKAGES,
+    _quote_libpq_value,
+    get_settings,
+    validate_required_columns,
+)
 from src.common.logging_utils import configure_logging
 from src.common.spark_pg import build_spark_configs, jdbc_properties
 from src.pipeline.bronze_ingest import (
@@ -174,9 +179,116 @@ def test_parse_args_validates_positive_ints_and_fail_on_corrupt(
         ["--max-workers", "-3"],
         ["--max-files-per-trigger", "0"],
         ["--max-files-per-trigger", "-1"],
+        ["--reap-stale-minutes", "-1"],
     ):
         with pytest.raises(SystemExit):
             parse_args(bad_argv)
+
+
+def test_parse_args_sample_version_and_reap_stale_minutes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_required_env(monkeypatch)
+    monkeypatch.setenv("DATASET_VERSION", "kaggle_v1")
+
+    default_args = parse_args([])
+    assert default_args.dataset_version == "kaggle_v1"
+    assert default_args.reap_stale_minutes == 180
+
+    sample_args = parse_args(["--sample"])
+    assert sample_args.sample is True
+    assert sample_args.dataset_version == "sample_v1"
+
+    custom_sample = parse_args(["--sample", "--dataset-version", "sample_v2"])
+    assert custom_sample.dataset_version == "sample_v2"
+
+    with pytest.raises(ValueError, match="--sample cannot be combined"):
+        parse_args(["--sample", "--dataset-version", "kaggle_v1"])
+
+    disabled_reap = parse_args(["--reap-stale-minutes", "0"])
+    assert disabled_reap.reap_stale_minutes == 0
+
+    custom_reap = parse_args(["--reap-stale-minutes", "45"])
+    assert custom_reap.reap_stale_minutes == 45
+
+
+def test_config_libpq_quoting_connect_kwargs_and_yoyo_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.common import db
+
+    _set_required_env(monkeypatch)
+    assert _quote_libpq_value("simple_val") == "simple_val"
+    assert _quote_libpq_value("") == "''"
+    assert _quote_libpq_value("has space") == "'has space'"
+    assert _quote_libpq_value("p'ass\\word") == "'p\\'ass\\\\word'"
+
+    monkeypatch.setenv("POSTGRES_HOST", "db.local")
+    monkeypatch.setenv("POSTGRES_DB", "olist analytics")
+    monkeypatch.setenv("POSTGRES_USER", "u@ser:1")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "p@ss/w'o\\rd#1 ?")
+    cfg = get_settings()
+
+    assert cfg.psycopg_dsn == (
+        "host=db.local port=5432 "
+        "dbname='olist analytics' "
+        "user=u@ser:1 "
+        "password='p@ss/w\\'o\\\\rd#1 ?'"
+    )
+    assert cfg.psycopg_connect_kwargs() == {
+        "host": "db.local",
+        "port": 5432,
+        "dbname": "olist analytics",
+        "user": "u@ser:1",
+        "password": "p@ss/w'o\\rd#1 ?",
+    }
+    assert cfg.psycopg_connect_kwargs(user="agent_reader", password="pw", connect_timeout=7) == {
+        "host": "db.local",
+        "port": 5432,
+        "dbname": "olist analytics",
+        "user": "agent_reader",
+        "password": "pw",
+        "connect_timeout": 7,
+    }
+    assert db.yoyo_database_url(cfg) == (
+        "postgresql+psycopg://u%40ser%3A1:p%40ss%2Fw%27o%5Crd%231%20%3F"
+        "@db.local:5432/olist analytics"
+    )
+
+
+def test_settings_layer_root_and_lake_uri_base_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_required_env(monkeypatch)
+    monkeypatch.setenv("MINIO_BUCKET", "olist-lake")
+    monkeypatch.setenv("DATASET_VERSION", "kaggle_v1")
+    cfg = get_settings()
+
+    assert cfg.layer_root("silver") == "s3a://olist-lake/silver/kaggle_v1"
+    assert cfg.layer_root("gold", dataset_version="eval_v1") == "s3a://olist-lake/gold/eval_v1"
+    assert cfg.layer_root("silver", base_uri="file:///tmp/silver/") == "file:///tmp/silver"
+    assert cfg.lake_uri("silver", "orders") == "s3a://olist-lake/silver/kaggle_v1/orders"
+    assert (
+        cfg.lake_uri("silver", "orders", base_uri="file:///tmp/silver/")
+        == "file:///tmp/silver/orders"
+    )
+
+
+def test_validate_required_columns_missing_and_duplicates() -> None:
+    validate_required_columns(["a", "b", "c"], "tbl", ("a", "b"), check_duplicates=True)
+    validate_required_columns(["a", "a", "b"], "tbl", ("a", "b"), check_duplicates=False)
+
+    with pytest.raises(ValueError, match=r"\[Bronze\] Schema contract violation.*duplicate"):
+        validate_required_columns(
+            ["a", "b", "a", "b", "a"],
+            "orders",
+            ("a", "b"),
+            check_duplicates=True,
+            context="Bronze",
+        )
+
+    with pytest.raises(ValueError, match=r"\[Silver\] Schema contract violation.*missing.*'c'"):
+        validate_required_columns(["a", "b"], "orders", ("a", "c"), context="Silver")
 
 
 def test_configure_logging_sets_utc_formatter_on_existing_handlers() -> None:
@@ -218,6 +330,19 @@ def test_logging_formatters_and_summary_table() -> None:
     pretty = PrettyConsoleFormatter(use_color=False).format(record)
     assert "WARNING" in pretty
     assert "[silver.facts]" in pretty
+
+    record_with_stack = logging.LogRecord(
+        name="src.pipeline.silver.facts",
+        level=logging.ERROR,
+        pathname="facts.py",
+        lineno=1,
+        msg="boom",
+        args=(),
+        exc_info=None,
+        sinfo="Stack (most recent call last):\n  frame",
+    )
+    colored = PrettyConsoleFormatter(use_color=True).format(record_with_stack)
+    assert "Stack (most recent call last):" in colored
 
     as_json = json.loads(JsonLogFormatter().format(record))
     assert as_json["level"] == "WARNING"
@@ -293,51 +418,12 @@ def test_db_complete_pipeline_run_and_batch_checks_single_transaction(
 
     monkeypatch.setattr(db, "get_connection", _fake_get_connection)
 
-    assert db.log_dq_checks_batch("r0", [], settings=cfg) == 0
-    assert connections_opened == 0
-
     sample_checks = [
-        {
-            "rule_name": "bronze_corrupt_records",
-            "target_table": "silver.orders",
-            "severity": "P0",
-            "passed": True,
-            "failed_row_count": 0,
-            "details": "ok",
-        },
-        {
-            "rule_name": "null_primary_key",
-            "target_table": "silver.orders",
-            "severity": "P0",
-            "passed": False,
-            "failed_row_count": 2,
-            "details": "2 null PKs",
-        },
+        db.make_dq_check("bronze_corrupt_records", "silver.orders", "P0", True, 0, "ok"),
+        db.make_dq_check("null_primary_key", "silver.orders", "P0", False, 2, "2 null PKs"),
     ]
 
-    assert db.log_dq_checks_batch("r1", sample_checks, settings=cfg) == 2
-    assert connections_opened == 1
-    assert [e[0] for e in events] == ["executemany", "commit"]
-
-    events.clear()
-    connections_opened = 0
-    db.log_dq_check(
-        run_id="r1",
-        rule_name="null_primary_key",
-        target_table="silver.orders",
-        severity="P0",
-        passed=False,
-        failed_row_count=2,
-        details="2 null PKs",
-        settings=cfg,
-    )
-    assert connections_opened == 1
-    assert [e[0] for e in events] == ["executemany", "commit"]
-    assert len(events[0][1][1]) == 1  # type: ignore[index]
-
-    events.clear()
-    connections_opened = 0
-    db.finish_pipeline_run(
+    written_empty = db.complete_pipeline_run(
         run_id="r1",
         status="FAILED",
         orders_count=10,
@@ -345,6 +431,7 @@ def test_db_complete_pipeline_run_and_batch_checks_single_transaction(
         notes="boom",
         settings=cfg,
     )
+    assert written_empty == 0
     assert connections_opened == 1
     assert [e[0] for e in events] == ["execute", "commit"]
     fin_sql, fin_params = events[0][1]  # type: ignore[misc]
@@ -373,21 +460,106 @@ def test_db_complete_pipeline_run_and_batch_checks_single_transaction(
     assert exec_params[1:] == ("SUCCESS", 100, 90, "done", "r2")
 
 
+def test_db_make_finalize_and_record_dq_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from src.common import db
+
+    _set_required_env(monkeypatch)
+    cfg = get_settings()
+
+    chk = db.make_dq_check("non_empty", "gold.orders", "P0", False, 3, "failed")
+    assert chk == {
+        "rule_name": "non_empty",
+        "target_table": "gold.orders",
+        "severity": "P0",
+        "passed": False,
+        "failed_row_count": 3,
+        "details": "failed",
+    }
+
+    calls: list[dict[str, object]] = []
+
+    def _fake_complete(**kw: object) -> int:
+        calls.append(kw)
+        return len(kw.get("checks", ()))  # type: ignore[arg-type]
+
+    monkeypatch.setattr(db, "complete_pipeline_run", _fake_complete)
+
+    status, written = db.finalize_dq_run(
+        stage="Bronze",
+        run_id="r_warn",
+        checks=[chk],
+        elapsed_s=1.25,
+        settings=cfg,
+        orders_count=10,
+        customers_count=8,
+        warn_on_p0_fail=True,
+    )
+    assert (status, written) == ("WARN", 1)
+    assert calls[0]["status"] == "WARN"
+    assert "1 failed P0 check(s)" in str(calls[0]["notes"])
+
+    status_ok, written_ok = db.finalize_dq_run(
+        stage="Gold",
+        run_id="r_ok",
+        checks=[chk],
+        elapsed_s=2.0,
+        settings=cfg,
+        warn_on_p0_fail=False,
+        detail="as_of=2018-08-31, load_pg=True",
+    )
+    assert (status_ok, written_ok) == ("SUCCESS", 1)
+    assert calls[1]["status"] == "SUCCESS"
+    assert "as_of=2018-08-31, load_pg=True" in str(calls[1]["notes"])
+
+    db.record_dq_failure(
+        stage="Silver",
+        run_id="r_fail",
+        error=ValueError("z" * 2500),
+        elapsed_s=0.5,
+        settings=cfg,
+        checks=[chk],
+        context_detail="1/8 tables completed",
+    )
+    assert calls[2]["status"] == "FAILED"
+    assert len(str(calls[2]["notes"])) == 2000
+    assert "1/8 tables completed" in str(calls[2]["notes"])
+
+    def _boom(**_: object) -> int:
+        raise RuntimeError("pg offline")
+
+    monkeypatch.setattr(db, "complete_pipeline_run", _boom)
+    with caplog.at_level(logging.WARNING):
+        db.record_dq_failure(
+            stage="Gold",
+            run_id="r_fail_2",
+            error=ValueError("orig"),
+            elapsed_s=0.5,
+            settings=cfg,
+        )
+    assert any("pg offline" in rec.getMessage() for rec in caplog.records)
+
+
 def test_db_get_connection_passes_connect_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.common import db
 
     _set_required_env(monkeypatch)
     cfg = get_settings()
-    calls: list[tuple[str, int]] = []
+    calls: list[dict[str, object]] = []
 
-    def _fake_connect(dsn: str, *, connect_timeout: int = 0) -> object:
-        calls.append((dsn, connect_timeout))
+    def _fake_connect(**kwargs: object) -> object:
+        calls.append(kwargs)
         return object()
 
     monkeypatch.setattr(db.psycopg, "connect", _fake_connect)
     db.get_connection(cfg)
-    db.get_connection(cfg, connect_timeout=5)
-    assert calls == [(cfg.psycopg_dsn, 10), (cfg.psycopg_dsn, 5)]
+    db.get_connection(cfg, connect_timeout=5, user="agent_reader", password="secret")
+    assert calls == [
+        cfg.psycopg_connect_kwargs(connect_timeout=10),
+        cfg.psycopg_connect_kwargs(user="agent_reader", password="secret", connect_timeout=5),
+    ]
 
 
 def test_db_run_with_pg_retry(
