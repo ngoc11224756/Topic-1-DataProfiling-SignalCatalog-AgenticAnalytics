@@ -66,13 +66,30 @@ FROM dq.pipeline_runs
 ORDER BY started_at DESC
 LIMIT 5;
 
--- Lọc các check DQ bị fail (nếu có)
-SELECT rule_name, target_table, severity, passed, failed_row_count, details
-FROM dq.dq_check_results
-WHERE NOT passed;
+-- Lọc các check DQ bị fail của lần chạy gold_batch gần nhất (nếu có)
+WITH latest_run AS (
+    SELECT run_id
+    FROM dq.pipeline_runs
+    WHERE ingest_mode = 'gold_batch'
+    ORDER BY started_at DESC
+    LIMIT 1
+)
+SELECT r.run_id, r.rule_name, r.target_table, r.severity, r.passed, r.failed_row_count, r.details
+FROM dq.dq_check_results AS r
+JOIN latest_run AS lr ON lr.run_id = r.run_id
+WHERE NOT r.passed
+ORDER BY r.severity, r.target_table, r.rule_name;
 
--- Xem toàn bộ 24 check của lần chạy
-SELECT rule_name, target_table, severity, passed, failed_row_count, details
-FROM dq.dq_check_results
-ORDER BY target_table, severity, rule_name;
+-- Xem toàn bộ 24 check của lần chạy gold_batch gần nhất
+WITH latest_run AS (
+    SELECT run_id
+    FROM dq.pipeline_runs
+    WHERE ingest_mode = 'gold_batch'
+    ORDER BY started_at DESC
+    LIMIT 1
+)
+SELECT r.run_id, r.rule_name, r.target_table, r.severity, r.passed, r.failed_row_count, r.details
+FROM dq.dq_check_results AS r
+JOIN latest_run AS lr ON lr.run_id = r.run_id
+ORDER BY r.target_table, r.severity, r.rule_name;
 ```

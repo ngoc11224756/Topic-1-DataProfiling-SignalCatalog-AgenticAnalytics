@@ -138,6 +138,13 @@ docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoin
 Get-Content -Raw scripts/gold_snapshot_report.sql | docker exec -i olist_dw sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'
 ```
 
+> **Nạp Gold lên PostgreSQL managed có TLS (vd. Neon):** tạo file `.env.neon` (đã gitignore) khai báo `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_AGENT_PASSWORD`, và `POSTGRES_SSLMODE=require`, rồi chạy với override [docker-compose.neon.yml](../docker/docker-compose.neon.yml) (giữ MinIO cục bộ, dùng kết nối **direct** không `-pooler`):
+> ```powershell
+> docker compose --env-file .env -f docker/docker-compose.yml -f docker/docker-compose.neon.yml `
+>   run --rm pyspark-etl --stage gold --dataset-version kaggle_v1 --as-of-date 2018-08-31
+> ```
+> Tham khảo chi tiết 24 check DQ tầng Gold tại [gold_dq_checks.md](pipeline/gold_dq_checks.md).
+
 ---
 
 ## 4. Cách thành viên đọc dữ liệu Bronze / Silver từ MinIO để làm EDA (M1/M2)
