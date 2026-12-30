@@ -1,6 +1,6 @@
 # Signal Catalog
 
-Catalog gồm 15 signal thuộc 4 profiling: khách hàng, đơn hàng, sản phẩm và người bán. Mọi giá trị tính tại ngày mốc 31/08/2018. Mỗi signal có một Feature Card gồm định nghĩa, nguồn, cách xử lý khi thiếu dữ liệu và câu SQL. Lý do chọn từng signal xem [signal_selection.md](signal_selection.md). Schema PostgreSQL đầy đủ (kèm 4 view hành động `gold.v_*`, ràng buộc `CHECK`, phân quyền `agent_reader` và quy tắc từ chối cho M4) xem [gold_data_dictionary.md](gold_data_dictionary.md).
+Catalog gồm 15 signal thuộc 4 profiling: khách hàng, đơn hàng, sản phẩm và người bán. Mọi giá trị tính tại ngày mốc 31/08/2018. Mỗi signal có một Feature Card gồm định nghĩa, nguồn, cách xử lý khi thiếu dữ liệu và câu SQL.
 
 ## 1. Bảng catalog
 
