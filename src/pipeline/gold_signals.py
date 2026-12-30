@@ -13,9 +13,10 @@ from __future__ import annotations
 import argparse
 import re
 import signal
+import threading
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
@@ -963,6 +964,29 @@ def ensure_serving_version(dataset_version: str) -> None:
         )
 
 
+def _drop_staging_tables_best_effort(cfg: Settings, table_names: Sequence[str]) -> None:
+    """Best-effort cleanup of run-scoped staging tables after a failed Gold load."""
+    if not table_names:
+        return
+    try:
+        with get_connection(cfg) as cleanup_conn:
+            if hasattr(cleanup_conn, "autocommit"):
+                cleanup_conn.autocommit = True
+            with cleanup_conn.cursor() as cleanup_cur:
+                for name in table_names:
+                    cleanup_cur.execute(
+                        sql.SQL("DROP TABLE IF EXISTS staging.{}").format(sql.Identifier(name))
+                    )
+            if not getattr(cleanup_conn, "autocommit", False):
+                cleanup_conn.commit()
+    except Exception as exc:
+        logger.warning(
+            "[Gold] Best-effort staging cleanup failed for %s: %s",
+            ", ".join(table_names),
+            exc,
+        )
+
+
 def load_gold_to_postgres(
     tables: Mapping[str, DataFrame],
     as_of_date: str,
@@ -972,6 +996,7 @@ def load_gold_to_postgres(
     run_id: str | None = None,
     dataset_version: str | None = None,
     total_gmv_brl: Decimal | None = None,
+    expected_counts: Mapping[str, int] | None = None,
 ) -> dict[str, int]:
     """Ghi 4 bảng Gold qua `staging.*` rồi thay thế nguyên tử snapshot `as_of_date` trong PostgreSQL."""
     cfg = settings or get_settings()
@@ -987,86 +1012,106 @@ def load_gold_to_postgres(
     resolved_version = dataset_version or cfg.dataset_version
     resolved_run_id = run_id or f"manual_{suffix}"
 
-    # Bước 1: ghi dữ liệu staging theo từng run bằng JDBC (chưa đụng tới bảng serving `gold.*`).
-    for table, cols in GOLD_TABLE_COLUMNS.items():
-        writer(
-            tables[table].select(*cols),
-            f"staging.{staging_tables[table]}",
-            mode="overwrite",
-            truncate=False,
-            settings=cfg,
-        )
-
-    # Bước 2: hoán đổi cả 4 bảng + cập nhật snapshot_registry trong 1 transaction có advisory lock.
+    written_staging: list[str] = []
+    committed = False
     loaded_counts: dict[str, int] = {}
-    with get_connection(cfg) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT pg_advisory_xact_lock(hashtext(%s))",
-                (_STAGING_ADVISORY_LOCK_KEY,),
+
+    try:
+        # Bước 1: ghi dữ liệu staging theo từng run bằng JDBC (chưa đụng tới bảng serving `gold.*`).
+        for table, cols in GOLD_TABLE_COLUMNS.items():
+            staging_name = staging_tables[table]
+            written_staging.append(staging_name)
+            writer(
+                tables[table].select(*cols),
+                f"staging.{staging_name}",
+                mode="overwrite",
+                truncate=False,
+                settings=cfg,
             )
-            for table, cols in GOLD_TABLE_COLUMNS.items():
-                staging_ident = sql.Identifier(staging_tables[table])
+
+        # Bước 2: hoán đổi cả 4 bảng + cập nhật snapshot_registry trong 1 transaction có lock.
+        with get_connection(cfg) as conn:
+            with conn.cursor() as cur:
                 cur.execute(
-                    sql.SQL("DELETE FROM gold.{} WHERE as_of_date = %s").format(
-                        sql.Identifier(table)
-                    ),
-                    (cutoff,),
+                    "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    (_STAGING_ADVISORY_LOCK_KEY,),
                 )
-                cols_sql = sql.SQL(", ").join(sql.Identifier(col) for col in cols)
-                cur.execute(
-                    sql.SQL("INSERT INTO gold.{} ({}) SELECT {} FROM staging.{}").format(
-                        sql.Identifier(table),
-                        cols_sql,
-                        cols_sql,
-                        staging_ident,
+                for table, cols in GOLD_TABLE_COLUMNS.items():
+                    staging_ident = sql.Identifier(staging_tables[table])
+                    cur.execute(
+                        sql.SQL("DELETE FROM gold.{} WHERE as_of_date = %s").format(
+                            sql.Identifier(table)
+                        ),
+                        (cutoff,),
                     )
-                )
-                rowcount = cur.rowcount
-                loaded_counts[table] = (
-                    int(rowcount) if rowcount is not None and rowcount >= 0 else 0
-                )
-                cur.execute(sql.SQL("DROP TABLE IF EXISTS staging.{}").format(staging_ident))
+                    cols_sql = sql.SQL(", ").join(sql.Identifier(col) for col in cols)
+                    cur.execute(
+                        sql.SQL("INSERT INTO gold.{} ({}) SELECT {} FROM staging.{}").format(
+                            sql.Identifier(table),
+                            cols_sql,
+                            cols_sql,
+                            staging_ident,
+                        )
+                    )
+                    rowcount = cur.rowcount
+                    loaded_counts[table] = (
+                        int(rowcount) if rowcount is not None and rowcount >= 0 else 0
+                    )
+                    cur.execute(sql.SQL("DROP TABLE IF EXISTS staging.{}").format(staging_ident))
 
-            if total_gmv_brl is not None:
-                resolved_gmv = Decimal(str(total_gmv_brl))
-            else:
+                if expected_counts is not None:
+                    for table in GOLD_TABLE_COLUMNS:
+                        if loaded_counts.get(table) != expected_counts.get(table):
+                            raise RuntimeError(
+                                f"PostgreSQL row count mismatch for gold.{table}: "
+                                f"expected {expected_counts.get(table)}, "
+                                f"loaded {loaded_counts.get(table)}"
+                            )
+
+                if total_gmv_brl is not None:
+                    resolved_gmv = Decimal(str(total_gmv_brl))
+                else:
+                    cur.execute(
+                        "SELECT COALESCE(SUM(monetary_total), 0) "
+                        "FROM gold.customer_signals WHERE as_of_date = %s",
+                        (cutoff,),
+                    )
+                    gmv_row = cur.fetchone()
+                    resolved_gmv = Decimal(str(gmv_row[0])) if gmv_row else Decimal("0")
+
                 cur.execute(
-                    "SELECT COALESCE(SUM(monetary_total), 0) "
-                    "FROM gold.customer_signals WHERE as_of_date = %s",
-                    (cutoff,),
+                    """
+                    INSERT INTO gold.snapshot_registry (
+                        as_of_date, dataset_version, run_id, loaded_at,
+                        customer_rows, order_rows, product_rows, seller_rows, total_gmv_brl
+                    ) VALUES (%s, %s, %s, (NOW() AT TIME ZONE 'utc'), %s, %s, %s, %s, %s)
+                    ON CONFLICT (as_of_date) DO UPDATE SET
+                        dataset_version = EXCLUDED.dataset_version,
+                        run_id = EXCLUDED.run_id,
+                        loaded_at = EXCLUDED.loaded_at,
+                        customer_rows = EXCLUDED.customer_rows,
+                        order_rows = EXCLUDED.order_rows,
+                        product_rows = EXCLUDED.product_rows,
+                        seller_rows = EXCLUDED.seller_rows,
+                        total_gmv_brl = EXCLUDED.total_gmv_brl
+                    """,
+                    (
+                        cutoff,
+                        resolved_version,
+                        resolved_run_id,
+                        loaded_counts["customer_signals"],
+                        loaded_counts["order_signals"],
+                        loaded_counts["product_signals"],
+                        loaded_counts["seller_signals"],
+                        resolved_gmv,
+                    ),
                 )
-                gmv_row = cur.fetchone()
-                resolved_gmv = Decimal(str(gmv_row[0])) if gmv_row else Decimal("0")
-
-            cur.execute(
-                """
-                INSERT INTO gold.snapshot_registry (
-                    as_of_date, dataset_version, run_id, loaded_at,
-                    customer_rows, order_rows, product_rows, seller_rows, total_gmv_brl
-                ) VALUES (%s, %s, %s, (NOW() AT TIME ZONE 'utc'), %s, %s, %s, %s, %s)
-                ON CONFLICT (as_of_date) DO UPDATE SET
-                    dataset_version = EXCLUDED.dataset_version,
-                    run_id = EXCLUDED.run_id,
-                    loaded_at = EXCLUDED.loaded_at,
-                    customer_rows = EXCLUDED.customer_rows,
-                    order_rows = EXCLUDED.order_rows,
-                    product_rows = EXCLUDED.product_rows,
-                    seller_rows = EXCLUDED.seller_rows,
-                    total_gmv_brl = EXCLUDED.total_gmv_brl
-                """,
-                (
-                    cutoff,
-                    resolved_version,
-                    resolved_run_id,
-                    loaded_counts["customer_signals"],
-                    loaded_counts["order_signals"],
-                    loaded_counts["product_signals"],
-                    loaded_counts["seller_signals"],
-                    resolved_gmv,
-                ),
-            )
-        conn.commit()
+            conn.commit()
+            committed = True
+    except BaseException:
+        if not committed and written_staging:
+            _drop_staging_tables_best_effort(cfg, written_staging)
+        raise
 
     # Bước 3: cập nhật thống kê planner sau khi commit (best-effort, không làm fail quá trình nạp).
     try:
@@ -1171,6 +1216,7 @@ def run_gold_signals(
                 run_id=resolved_run_id,
                 dataset_version=ver,
                 total_gmv_brl=total_gmv_brl,
+                expected_counts=counts,
             )
             for table in GOLD_TABLE_COLUMNS:
                 if pg_counts.get(table) != counts[table]:
@@ -1304,7 +1350,8 @@ def _handle_sigterm(signum: int, _frame: Any) -> None:
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     configure_logging()
-    signal.signal(signal.SIGTERM, _handle_sigterm)
+    if hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, _handle_sigterm)
     cfg = get_settings()
     if not args.skip_pg_load:
         ensure_serving_version(args.dataset_version or cfg.dataset_version)
