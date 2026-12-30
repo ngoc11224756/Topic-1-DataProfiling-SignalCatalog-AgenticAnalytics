@@ -84,17 +84,12 @@ def test_agent_reader_privileges_and_guardrails() -> None:
     ]
 
     try:
-        connect_kwargs: dict[str, object] = {
-            "host": cfg.postgres_host,
-            "port": cfg.postgres_port,
-            "dbname": cfg.postgres_db,
-            "user": cfg.postgres_agent_user,
-            "password": cfg.postgres_agent_password,
-        }
-        if cfg.postgres_sslmode:
-            connect_kwargs["sslmode"] = cfg.postgres_sslmode
-
-        with psycopg.connect(**connect_kwargs) as agent_conn:
+        with psycopg.connect(
+            **cfg.psycopg_connect_kwargs(
+                user=cfg.postgres_agent_user,
+                password=cfg.postgres_agent_password,
+            )
+        ) as agent_conn:
             with agent_conn.cursor() as cur:
                 cur.execute("SHOW statement_timeout;")
                 assert cur.fetchone() == ("10s",)

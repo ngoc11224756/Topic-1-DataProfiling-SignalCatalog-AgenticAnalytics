@@ -931,6 +931,7 @@ def test_postgres_sslmode_and_yoyo_url_encoding(monkeypatch: pytest.MonkeyPatch)
     assert local_cfg.postgres_sslmode == ""
     assert "sslmode" not in local_cfg.jdbc_url
     assert "sslmode" not in local_cfg.psycopg_dsn
+    assert "sslmode" not in local_cfg.psycopg_connect_kwargs()
     assert "sslmode" not in db.yoyo_database_url(local_cfg)
 
     monkeypatch.setenv("POSTGRES_SSLMODE", "  REQUIRE ")
@@ -940,6 +941,7 @@ def test_postgres_sslmode_and_yoyo_url_encoding(monkeypatch: pytest.MonkeyPatch)
     assert neon_cfg.postgres_sslmode == "require"
     assert neon_cfg.jdbc_url.endswith("?sslmode=require")
     assert neon_cfg.psycopg_dsn.endswith(" sslmode=require")
+    assert neon_cfg.psycopg_connect_kwargs()["sslmode"] == "require"
     assert db.yoyo_database_url(neon_cfg) == (
         "postgresql+psycopg://user%40org:p%40ss%3Aw%2Frd%231%252"
         f"@{neon_cfg.postgres_host}:{neon_cfg.postgres_port}/{neon_cfg.postgres_db}"

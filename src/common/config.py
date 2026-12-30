@@ -193,6 +193,8 @@ class Settings:
         }
         if connect_timeout is not None:
             kwargs["connect_timeout"] = connect_timeout
+        if self.postgres_sslmode:
+            kwargs["sslmode"] = self.postgres_sslmode
         return kwargs
 
     def layer_root(
