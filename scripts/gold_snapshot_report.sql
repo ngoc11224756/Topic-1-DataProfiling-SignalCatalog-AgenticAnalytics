@@ -3,74 +3,96 @@
 --   Get-Content -Raw scripts/gold_snapshot_report.sql | docker exec -i olist_dw sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'
 
 \echo '=== 1. Snapshot Summary: Latest as_of_date, Row Counts & Total GMV ==='
-WITH customer_stats AS (
+WITH customer_by_date AS (
     SELECT
-        MAX(as_of_date) AS latest_as_of_date,
-        COUNT(DISTINCT as_of_date) AS snapshot_count
+        as_of_date,
+        COUNT(*) AS row_count,
+        SUM(monetary_total) AS total_gmv_brl,
+        MAX(as_of_date) OVER () AS latest_as_of_date,
+        COUNT(*) OVER () AS snapshot_count
     FROM gold.customer_signals
+    GROUP BY as_of_date
 ),
-order_stats AS (
+order_by_date AS (
     SELECT
-        MAX(as_of_date) AS latest_as_of_date,
-        COUNT(DISTINCT as_of_date) AS snapshot_count
+        as_of_date,
+        COUNT(*) AS row_count,
+        MAX(as_of_date) OVER () AS latest_as_of_date,
+        COUNT(*) OVER () AS snapshot_count
     FROM gold.order_signals
+    GROUP BY as_of_date
 ),
-product_stats AS (
+product_by_date AS (
     SELECT
-        MAX(as_of_date) AS latest_as_of_date,
-        COUNT(DISTINCT as_of_date) AS snapshot_count
+        as_of_date,
+        COUNT(*) AS row_count,
+        MAX(as_of_date) OVER () AS latest_as_of_date,
+        COUNT(*) OVER () AS snapshot_count
     FROM gold.product_signals
+    GROUP BY as_of_date
 ),
-seller_stats AS (
+seller_by_date AS (
     SELECT
-        MAX(as_of_date) AS latest_as_of_date,
-        COUNT(DISTINCT as_of_date) AS snapshot_count
+        as_of_date,
+        COUNT(*) AS row_count,
+        MAX(as_of_date) OVER () AS latest_as_of_date,
+        COUNT(*) OVER () AS snapshot_count
     FROM gold.seller_signals
+    GROUP BY as_of_date
+),
+latest_summary AS (
+    SELECT
+        'gold.customer_signals' AS table_name,
+        latest_as_of_date,
+        snapshot_count,
+        row_count AS row_count_latest,
+        total_gmv_brl
+    FROM customer_by_date
+    WHERE as_of_date = latest_as_of_date
+    UNION ALL
+    SELECT
+        'gold.order_signals',
+        latest_as_of_date,
+        snapshot_count,
+        row_count,
+        NULL::NUMERIC
+    FROM order_by_date
+    WHERE as_of_date = latest_as_of_date
+    UNION ALL
+    SELECT
+        'gold.product_signals',
+        latest_as_of_date,
+        snapshot_count,
+        row_count,
+        NULL::NUMERIC
+    FROM product_by_date
+    WHERE as_of_date = latest_as_of_date
+    UNION ALL
+    SELECT
+        'gold.seller_signals',
+        latest_as_of_date,
+        snapshot_count,
+        row_count,
+        NULL::NUMERIC
+    FROM seller_by_date
+    WHERE as_of_date = latest_as_of_date
 )
 SELECT
-    'gold.customer_signals' AS table_name,
-    st.latest_as_of_date,
-    st.snapshot_count,
-    COUNT(t.customer_unique_id) AS row_count_latest,
-    SUM(t.monetary_total) AS total_gmv_brl
-FROM customer_stats AS st
-LEFT JOIN gold.customer_signals AS t
-    ON t.as_of_date = st.latest_as_of_date
-GROUP BY st.latest_as_of_date, st.snapshot_count
-UNION ALL
-SELECT
-    'gold.order_signals',
-    st.latest_as_of_date,
-    st.snapshot_count,
-    COUNT(t.order_id),
-    NULL::NUMERIC
-FROM order_stats AS st
-LEFT JOIN gold.order_signals AS t
-    ON t.as_of_date = st.latest_as_of_date
-GROUP BY st.latest_as_of_date, st.snapshot_count
-UNION ALL
-SELECT
-    'gold.product_signals',
-    st.latest_as_of_date,
-    st.snapshot_count,
-    COUNT(t.product_id),
-    NULL::NUMERIC
-FROM product_stats AS st
-LEFT JOIN gold.product_signals AS t
-    ON t.as_of_date = st.latest_as_of_date
-GROUP BY st.latest_as_of_date, st.snapshot_count
-UNION ALL
-SELECT
-    'gold.seller_signals',
-    st.latest_as_of_date,
-    st.snapshot_count,
-    COUNT(t.seller_id),
-    NULL::NUMERIC
-FROM seller_stats AS st
-LEFT JOIN gold.seller_signals AS t
-    ON t.as_of_date = st.latest_as_of_date
-GROUP BY st.latest_as_of_date, st.snapshot_count
-ORDER BY table_name;
+    t.table_name,
+    s.latest_as_of_date,
+    COALESCE(s.snapshot_count, 0) AS snapshot_count,
+    COALESCE(s.row_count_latest, 0) AS row_count_latest,
+    s.total_gmv_brl
+FROM (
+    VALUES
+        ('gold.customer_signals'),
+        ('gold.order_signals'),
+        ('gold.product_signals'),
+        ('gold.seller_signals')
+) AS t(table_name)
+LEFT JOIN latest_summary AS s
+    ON s.table_name = t.table_name
+ORDER BY t.table_name;
 
 \echo ''
 \echo '=== 2a. Customer Breakdown: customer_status (latest snapshot) ==='
@@ -277,33 +299,83 @@ ORDER BY started_at DESC
 LIMIT 5;
 
 \echo ''
-\echo '=== 6b. Audit: DQ summary by severity & passed (latest gold_batch run) ==='
-WITH latest_run AS (
-    SELECT run_id
+\echo '=== 6b. Audit: DQ summary by severity & passed (latest serving snapshot run) ==='
+WITH registry_run AS (
+    SELECT
+        sr.run_id,
+        COALESCE(pr.dataset_version, sr.dataset_version) AS dataset_version,
+        COALESCE(pr.status, 'UNKNOWN') AS status
+    FROM gold.snapshot_registry AS sr
+    LEFT JOIN dq.pipeline_runs AS pr
+        ON pr.run_id = sr.run_id
+    ORDER BY sr.as_of_date DESC
+    LIMIT 1
+),
+fallback_run AS (
+    SELECT
+        run_id,
+        dataset_version,
+        status
     FROM dq.pipeline_runs
     WHERE ingest_mode = 'gold_batch'
     ORDER BY started_at DESC
     LIMIT 1
+),
+latest_run AS (
+    SELECT run_id, dataset_version, status
+    FROM registry_run
+    UNION ALL
+    SELECT run_id, dataset_version, status
+    FROM fallback_run
+    WHERE NOT EXISTS (SELECT 1 FROM registry_run)
 )
 SELECT
+    lr.run_id,
+    lr.dataset_version,
+    lr.status,
     r.severity,
     r.passed,
     COUNT(*) AS check_count
 FROM dq.dq_check_results AS r
 JOIN latest_run AS lr ON lr.run_id = r.run_id
-GROUP BY r.severity, r.passed
+GROUP BY lr.run_id, lr.dataset_version, lr.status, r.severity, r.passed
 ORDER BY r.severity ASC, r.passed DESC;
 
 \echo ''
-\echo '=== 6c. Audit: Failed DQ checks (latest gold_batch run) ==='
-WITH latest_run AS (
-    SELECT run_id
+\echo '=== 6c. Audit: Failed DQ checks (latest serving snapshot run) ==='
+WITH registry_run AS (
+    SELECT
+        sr.run_id,
+        COALESCE(pr.dataset_version, sr.dataset_version) AS dataset_version,
+        COALESCE(pr.status, 'UNKNOWN') AS status
+    FROM gold.snapshot_registry AS sr
+    LEFT JOIN dq.pipeline_runs AS pr
+        ON pr.run_id = sr.run_id
+    ORDER BY sr.as_of_date DESC
+    LIMIT 1
+),
+fallback_run AS (
+    SELECT
+        run_id,
+        dataset_version,
+        status
     FROM dq.pipeline_runs
     WHERE ingest_mode = 'gold_batch'
     ORDER BY started_at DESC
     LIMIT 1
+),
+latest_run AS (
+    SELECT run_id, dataset_version, status
+    FROM registry_run
+    UNION ALL
+    SELECT run_id, dataset_version, status
+    FROM fallback_run
+    WHERE NOT EXISTS (SELECT 1 FROM registry_run)
 )
 SELECT
+    lr.run_id,
+    lr.dataset_version,
+    lr.status,
     r.rule_name,
     r.target_table,
     r.severity,
@@ -331,6 +403,66 @@ ORDER BY as_of_date DESC
 LIMIT 5;
 
 \echo ''
+\echo '=== 6d-reconcile. Snapshot Registry vs Live gold.*_signals (latest registry as_of_date) ==='
+WITH latest_reg AS (
+    SELECT
+        as_of_date,
+        dataset_version,
+        run_id,
+        customer_rows,
+        order_rows,
+        product_rows,
+        seller_rows,
+        total_gmv_brl
+    FROM gold.snapshot_registry
+    ORDER BY as_of_date DESC
+    LIMIT 1
+),
+live_cust AS (
+    SELECT
+        COUNT(*) AS customer_rows,
+        COALESCE(SUM(monetary_total), 0) AS total_gmv_brl
+    FROM gold.customer_signals
+    WHERE as_of_date = (SELECT as_of_date FROM latest_reg)
+),
+live_ord AS (
+    SELECT COUNT(*) AS order_rows
+    FROM gold.order_signals
+    WHERE as_of_date = (SELECT as_of_date FROM latest_reg)
+),
+live_prod AS (
+    SELECT COUNT(*) AS product_rows
+    FROM gold.product_signals
+    WHERE as_of_date = (SELECT as_of_date FROM latest_reg)
+),
+live_sell AS (
+    SELECT COUNT(*) AS seller_rows
+    FROM gold.seller_signals
+    WHERE as_of_date = (SELECT as_of_date FROM latest_reg)
+)
+SELECT
+    r.as_of_date,
+    r.dataset_version,
+    r.run_id,
+    (c.customer_rows - r.customer_rows) AS customer_rows_delta,
+    (o.order_rows - r.order_rows) AS order_rows_delta,
+    (p.product_rows - r.product_rows) AS product_rows_delta,
+    (s.seller_rows - r.seller_rows) AS seller_rows_delta,
+    (c.total_gmv_brl - r.total_gmv_brl) AS total_gmv_brl_delta,
+    (
+        c.customer_rows = r.customer_rows
+        AND o.order_rows = r.order_rows
+        AND p.product_rows = r.product_rows
+        AND s.seller_rows = r.seller_rows
+        AND c.total_gmv_brl = r.total_gmv_brl
+    ) AS is_reconciled
+FROM latest_reg AS r
+CROSS JOIN live_cust AS c
+CROSS JOIN live_ord AS o
+CROSS JOIN live_prod AS p
+CROSS JOIN live_sell AS s;
+
+\echo ''
 \echo '=== 6e. agent_reader Role Guardrails ==='
 SELECT
     rolname,
@@ -353,14 +485,19 @@ ORDER BY table_name ASC;
 SELECT
     obj.object_name,
     (to_regclass(obj.object_name) IS NOT NULL) AS object_exists,
-    has_table_privilege('agent_reader', to_regclass(obj.object_name), 'SELECT') AS can_select
+    COALESCE(
+        has_table_privilege('agent_reader', to_regclass(obj.object_name), 'SELECT'),
+        FALSE
+    ) AS can_select
 FROM (
     VALUES
+        ('gold.city_ref'),
         ('gold.customer_signals'),
         ('gold.order_signals'),
         ('gold.product_signals'),
         ('gold.seller_signals'),
         ('gold.snapshot_registry'),
+        ('gold.state_ref'),
         ('gold.v_customer_actions'),
         ('gold.v_order_alerts'),
         ('gold.v_product_actions'),
