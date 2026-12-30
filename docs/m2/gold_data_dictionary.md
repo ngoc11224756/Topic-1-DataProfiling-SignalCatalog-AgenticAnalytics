@@ -131,7 +131,7 @@ Mọi view chỉ trả về snapshot `MAX(as_of_date)` của bảng chính và �
 - **Nguồn:** `gold.order_signals` tại `MAX(as_of_date)`.
 - **Phạm vi ứng viên:** đơn chưa giao (`delivery_state <> 'delivered'`) **hoặc** đơn `multi_seller` đã giao trong vòng `0–7` ngày gần nhất (`days_since_delivery BETWEEN 0 AND 7`). Chỉ giữ dòng bật ít nhất 1 cờ cảnh báo.
 - **Bốn cờ cảnh báo (không loại trừ nhau ở 3 cờ chẩn đoán):**
-  - `alert_overdue`: chưa giao và đã qua ngày hẹn (`days_overdue > 0`; `NULL` nếu thiếu `order_estimated_ts`).
+  - `alert_overdue`: chưa giao và đã qua ngày hẹn (`days_overdue > 0`; khi thiếu `order_estimated_ts` thì `days_overdue` là `NULL` và `alert_overdue` là `FALSE`).
   - `alert_near_promise`: chưa giao và `days_to_promise_at_handover <= 3` (khác `NULL`).
   - `alert_high_risk_region`: chưa giao và `region_late_risk = 'high_risk'` (trả `FALSE` khi `region_late_risk IS NULL`).
   - `alert_multi_seller`: `basket_type = 'multi_seller'`.
