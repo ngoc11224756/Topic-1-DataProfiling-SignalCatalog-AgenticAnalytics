@@ -13,7 +13,7 @@ pytest.importorskip("pyspark")
 
 from src.dq import suite
 from src.dq.rules import SIGNAL_RULES, SILVER_KEYS
-from src.pipeline.gold_signals import GOLD_TABLES
+from src.pipeline.gold_signals import GOLD_TABLE_COLUMNS
 
 DAY = date(2018, 8, 31)
 TS = "timestamp"
@@ -104,7 +104,7 @@ def test_rules_cover_every_catalog_signal() -> None:
     catalog = Path(__file__).resolve().parents[2] / "docs" / "m2" / "signal_catalog.md"
     cards = re.findall(r"^### \d+\. `(\w+)`", catalog.read_text(encoding="utf-8"), re.M)
     assert [r.name for r in SIGNAL_RULES] == cards
-    assert all(r.name in GOLD_TABLES[r.table][1] for r in SIGNAL_RULES)
+    assert all(r.name in GOLD_TABLE_COLUMNS[r.table] for r in SIGNAL_RULES)
 
 
 def test_psi_and_reference_dates() -> None:

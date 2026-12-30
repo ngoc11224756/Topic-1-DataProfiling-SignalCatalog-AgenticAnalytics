@@ -2,6 +2,8 @@
 
 Tài liệu tham khảo cho **24 check DQ tự động** chạy trong hàm `evaluate_gold_dq()` tại [`src/pipeline/gold_signals.py`](../../src/pipeline/gold_signals.py). Kết quả được ghi vào bảng `dq.dq_check_results` và liên kết với `dq.pipeline_runs` qua `run_id`.
 
+Pipeline còn kiểm tra đầu vào, từng khúc tính, gộp, lưu và so theo tháng: xem [step_trace.md](step_trace.md) và [month_change.md](../m3/month_change.md).
+
 ## Mức độ nghiêm trọng & Quy tắc fail
 
 | Mức độ | Số lượng | Hành vi |

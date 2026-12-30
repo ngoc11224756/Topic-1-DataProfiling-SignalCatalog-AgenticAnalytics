@@ -227,6 +227,7 @@ def _dq_check_rows(
             bool(chk["passed"]),
             int(chk["failed_row_count"]),
             str(chk["details"]),
+            chk.get("phase"),
         )
         for chk in checks
     ]
@@ -235,8 +236,8 @@ def _dq_check_rows(
 _INSERT_DQ_CHECK_SQL = """
     INSERT INTO dq.dq_check_results (
         run_id, rule_name, target_table, severity,
-        passed, failed_row_count, details
-    ) VALUES (%s, %s, %s, %s, %s, %s, %s);
+        passed, failed_row_count, details, phase
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
 """
 
 

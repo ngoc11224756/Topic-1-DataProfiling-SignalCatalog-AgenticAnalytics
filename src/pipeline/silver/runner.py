@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from src.common.config import Settings, get_settings
 from src.common.logging_utils import format_summary_table, generate_run_id, get_logger
+from src.common.step_trace import StepTracer
 from src.pipeline.silver.config import (
     DEFAULT_MAX_RECORDS_PER_FILE,
     DEFAULT_MAX_SHIPPING_LIMIT_DAYS,
@@ -38,6 +39,7 @@ from src.pipeline.silver.facts import (
     load_orders_typed,
 )
 from src.pipeline.silver.helpers import load_id_lookup, table_status_badge, write_manifest
+from src.pipeline.silver.reconcile import check_bronze_rows_accounted
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
@@ -100,6 +102,7 @@ def run_silver(
     products_id_lookup: DataFrame | None = None
     sellers_id_lookup: DataFrame | None = None
     orders_typed: DataFrame | None = None
+    row_checks: list[dict[str, object]] = []
     dq_run_started = False
 
     if log_dq:
@@ -110,12 +113,15 @@ def run_silver(
             as_of_date=as_of_date,
         )
         dq_run_started = True
+    tracer = StepTracer(ctx.run_id, cfg, to_database=log_dq)
 
     try:
         # 1. dim_geolocation (built first so customers & sellers can broadcast-check zip & state).
         from pyspark.sql import functions as F
 
-        table_stats["dim_geolocation"] = build_dim_geolocation(spark, ctx)
+        with tracer.step("clean", "dim_geolocation") as step:
+            table_stats["dim_geolocation"] = build_dim_geolocation(spark, ctx)
+            step.rows_out = table_stats["dim_geolocation"].output_rows
         geo_zip_lookup = (
             spark.read.parquet(ctx.silver_uri("dim_geolocation"))
             .select(
@@ -128,16 +134,22 @@ def run_silver(
         )
 
         # 2. customers
-        table_stats["customers"] = build_customers(spark, ctx, geo_zip_lookup)
+        with tracer.step("clean", "customers") as step:
+            table_stats["customers"] = build_customers(spark, ctx, geo_zip_lookup)
+            step.rows_out = table_stats["customers"].output_rows
 
         # 3. sellers
-        table_stats["sellers"] = build_sellers(spark, ctx, geo_zip_lookup)
+        with tracer.step("clean", "sellers") as step:
+            table_stats["sellers"] = build_sellers(spark, ctx, geo_zip_lookup)
+            step.rows_out = table_stats["sellers"].output_rows
         sellers_id_lookup = load_id_lookup(
             spark, ctx.silver_uri("sellers"), "seller_id", "_sell_id"
         )
 
         # 4. products (joins supplemented translation table).
-        table_stats["products"] = build_products(spark, ctx)
+        with tracer.step("clean", "products") as step:
+            table_stats["products"] = build_products(spark, ctx)
+            step.rows_out = table_stats["products"].output_rows
         products_id_lookup = load_id_lookup(
             spark, ctx.silver_uri("products"), "product_id", "_prod_id"
         )
@@ -152,25 +164,45 @@ def run_silver(
         orders_typed = orders_typed.cache()
 
         # 6. order_items
-        table_stats["order_items"] = build_order_items(
-            spark, ctx, orders_typed, products_id_lookup, sellers_id_lookup
-        )
+        with tracer.step("clean", "order_items") as step:
+            table_stats["order_items"] = build_order_items(
+                spark, ctx, orders_typed, products_id_lookup, sellers_id_lookup
+            )
+            step.rows_out = table_stats["order_items"].output_rows
 
         # 7. order_payments
-        table_stats["order_payments"] = build_order_payments(spark, ctx, orders_typed)
+        with tracer.step("clean", "order_payments") as step:
+            table_stats["order_payments"] = build_order_payments(spark, ctx, orders_typed)
+            step.rows_out = table_stats["order_payments"].output_rows
 
         # 8. order_reviews (kept separate from silver/orders to prevent future leakage).
-        table_stats["order_reviews"] = build_order_reviews(spark, ctx, orders_typed)
+        with tracer.step("clean", "order_reviews") as step:
+            table_stats["order_reviews"] = build_order_reviews(spark, ctx, orders_typed)
+            step.rows_out = table_stats["order_reviews"].output_rows
 
         # 9. orders (1:1 customers + pre-aggregated items & payments, no reviews join).
-        table_stats["orders"] = build_orders(
-            spark,
-            ctx,
-            orders_typed=orders_typed,
-            orders_input_rows=orders_input_rows,
-            orders_corrupt_rows=orders_corrupt_rows,
-            orders_null_pk_quarantined=orders_null_pk_quarantined,
-        )
+        with tracer.step("clean", "orders") as step:
+            table_stats["orders"] = build_orders(
+                spark,
+                ctx,
+                orders_typed=orders_typed,
+                orders_input_rows=orders_input_rows,
+                orders_corrupt_rows=orders_corrupt_rows,
+                orders_null_pk_quarantined=orders_null_pk_quarantined,
+            )
+            step.rows_out = table_stats["orders"].output_rows
+
+        with tracer.step("clean", "bronze_rows_accounted"):
+            row_checks = tracer.record_checks(
+                check_bronze_rows_accounted(spark, ctx, table_stats), "clean"
+            )
+            lost = [
+                f"{chk['target_table']} ({chk['details']})"
+                for chk in row_checks
+                if not chk["passed"]
+            ]
+            if lost:
+                raise ValueError(f"Silver rows do not match Bronze: {'; '.join(lost)}")
 
         report = SilverRunReport(
             run_id=ctx.run_id,
@@ -183,7 +215,7 @@ def run_silver(
         write_manifest(spark, report, f"{ctx.resolved_silver_base}/{SILVER_MANIFEST_NAME}")
 
         if dq_run_started:
-            complete_silver_dq_run(report, settings=cfg)
+            complete_silver_dq_run(report, settings=cfg, extra_checks=row_checks)
             dq_run_started = False
     except BaseException as exc:
         if dq_run_started:
@@ -193,9 +225,11 @@ def run_silver(
                 partial_tables=table_stats,
                 elapsed_s=time.monotonic() - started_at,
                 settings=cfg,
+                extra_checks=row_checks,
             )
         raise
     finally:
+        tracer.close()
         for df in (geo_zip_lookup, sellers_id_lookup, products_id_lookup, orders_typed):
             if df is not None:
                 df.unpersist()
