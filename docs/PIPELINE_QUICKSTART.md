@@ -115,10 +115,10 @@ docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoin
 > **Biến môi trường tùy chọn (tuning & logging, xem `.env.example`):** `SPARK_SHUFFLE_PARTITIONS` (mặc định `8`), `SPARK_LOG_LEVEL` (mặc định `ERROR` để giảm log nhiễu của Spark JVM), `LOG_FORMAT=pretty|json` (mặc định `pretty`), `LOG_LEVEL=INFO`.
 
 ### Bước 6: Chạy tầng Gold (Silver Parquet → Gold Parquet trên MinIO + PostgreSQL `gold.*` & views)
-Tầng Gold tính 15 signal M2 theo `as_of_date` (mặc định `AS_OF_DATE=2018-08-31`), bổ sung các cột phụ phục vụ nối bảng và hành động (`last_installments`, `purchased_product_ids`, `customer_unique_id`, `customer_state`, `order_purchase_ts`, `delivery_state`, `days_since_delivery`, `order_estimated_ts`, `sector`, `median_price`, `main_seller_id`, `orders_30d`), chạy kiểm tra DQ P0/P1 (không rỗng, PK không null/trùng, domain enum, khoảng giá trị, đối chiếu `monetary_total` với Silver, phủ FK `customer_unique_id` và `main_seller_id`), ghi Parquet vào `s3a://olist-lake/gold/<dataset_version>/<table>/as_of=<ngày>/`, sau đó nạp nguyên tử vào PostgreSQL thông qua schema tạm `staging.*` (trong 1 transaction duy nhất thay thế đúng snapshot `as_of_date`, giữ nguyên lịch sử ngày khác). Các bảng nền (`004_gold_signals.sql`), 4 view hành động + `COMMENT ON` (`005_gold_views.sql`, chỉnh lại ở `006_gold_view_fixes.sql`) và từ điển dữ liệu ([gold_data_dictionary.md](m2/gold_data_dictionary.md)) cấp quyền `SELECT` cho `agent_reader` (không cấp quyền trên `staging`).
+Tầng Gold tính 15 signal M2 theo `as_of_date` (mặc định `AS_OF_DATE=2018-08-31`), bổ sung các cột phụ phục vụ nối bảng và hành động (`last_installments`, `purchased_product_ids`, `customer_unique_id`, `customer_state`, `order_purchase_ts`, `delivery_state`, `days_since_delivery`, `order_estimated_ts`, `sector`, `median_price`, `main_seller_id`, `orders_30d`), chạy kiểm tra DQ P0/P1 (không rỗng, PK không null/trùng, domain enum, khoảng giá trị, đối chiếu `monetary_total` với Silver, phủ FK `customer_unique_id` và `main_seller_id`), nạp nguyên tử vào PostgreSQL thông qua schema tạm `staging.*` (trong 1 transaction duy nhất có advisory lock, cập nhật `gold.snapshot_registry` và thay thế đúng snapshot `as_of_date`, giữ nguyên lịch sử ngày khác), sau đó ghi Parquet vào `s3a://olist-lake/gold/<dataset_version>/<table>/as_of=<ngày>/` (và tự động làm mới `gold.city_ref` khi chạy qua `run_all` nếu không truyền `--skip-location-ref`). Các bảng nền (`004_gold_signals.sql`), 2 cột bổ sung (`006_gold_view_fixes.sql`), bảng truy vết + guardrail `agent_reader` (`007_gold_hardening.sql`), 4 view hành động + `COMMENT ON` lặp lại được (`migrations/views/gold_views.sql`) và từ điển dữ liệu ([gold_data_dictionary.md](m2/gold_data_dictionary.md)) cấp quyền `SELECT` cho `agent_reader` (không cấp quyền trên `staging`).
 
 ```powershell
-# Chạy riêng tầng Gold (tự chạy yoyo migration 004/005/006, ghi MinIO + nạp Postgres + log DQ)
+# Chạy riêng tầng Gold (tự chạy yoyo migration 004/005/006/007 + migrations/views/gold_views.sql, nạp Postgres + ghi MinIO + log DQ + làm mới gold.city_ref trừ khi --skip-location-ref)
 docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --stage gold --dataset-version kaggle_v1 --as-of-date 2018-08-31
 
 # Chạy Gold chỉ ghi Parquet lên MinIO (bỏ qua nạp Postgres gold.*)
@@ -181,10 +181,10 @@ silver_orders_df.show(5)
 ---
 
 ## 5. Quản lý migration PostgreSQL bằng `yoyo`
-Toàn bộ DDL cho tầng `gold` và `dq` nằm trong thư mục `migrations/` và được theo dõi tự động bởi `yoyo`:
+Toàn bộ DDL đánh số (`001`–`007`: schema, bảng, cột, index, role/guardrail) nằm trong thư mục `migrations/` và được theo dõi tự động bởi `yoyo`. Bốn view hành động (`gold.v_*`) được giữ tại một file chuẩn lặp lại được (`migrations/views/gold_views.sql`) để sửa view không phải thêm file đánh số mới; xem chỉ mục đầy đủ tại [migrations/README.md](../migrations/README.md).
 
 ```powershell
-# Tự đọc thông tin kết nối từ .env và chạy toàn bộ migration mới
+# Tự đọc .env, chạy migration yoyo mới, áp dụng lại migrations/views/*.sql và đồng bộ mật khẩu agent_reader
 python -m src.common.db
 ```
 

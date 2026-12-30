@@ -2,7 +2,7 @@
 
 > Từ điển dữ liệu dành cho người dùng nghiệp vụ (Marketing, Sales, Ops) không viết SQL **và** làm nguồn truy xuất ngữ nghĩa (retrieval corpus) cho Agent NL→SQL ở M4 (xem [topic-1-problem-statement.md](../topic-1-problem-statement.md) mục M4.1).
 >
-> Tài liệu này đồng bộ với [signal_catalog.md](signal_catalog.md), [plan_m2.md](plan_m2.md), [005_gold_views.sql](../../migrations/005_gold_views.sql) và [006_gold_view_fixes.sql](../../migrations/006_gold_view_fixes.sql). Số liệu đối chiếu của snapshot `2018-08-31` nằm ở mục 6; khi nạp snapshot mới, chạy [gold_snapshot_report.sql](../../scripts/gold_snapshot_report.sql) rồi cập nhật mục đó.
+> Tài liệu này đồng bộ với [signal_catalog.md](signal_catalog.md), [plan_m2.md](plan_m2.md), [views/gold_views.sql](../../migrations/views/gold_views.sql) và [migrations/README.md](../../migrations/README.md). Số liệu đối chiếu của snapshot `2018-08-31` nằm ở mục 6; khi nạp snapshot mới, chạy [gold_snapshot_report.sql](../../scripts/gold_snapshot_report.sql) rồi cập nhật mục đó.
 
 ---
 
@@ -229,7 +229,7 @@ Hành vi từ chối đúng lúc là tiêu chí đánh giá chính của đề t
 
 - Feature Cards & công thức Spark SQL gốc: [signal_catalog.md](signal_catalog.md)
 - Quyết định M2 & bảng đối chiếu 119 tín hiệu: [plan_m2.md](plan_m2.md)
-- Định nghĩa View & `COMMENT ON` trong PostgreSQL: [005_gold_views.sql](../../migrations/005_gold_views.sql), [006_gold_view_fixes.sql](../../migrations/006_gold_view_fixes.sql) và [007_gold_hardening.sql](../../migrations/007_gold_hardening.sql)
+- Định nghĩa View & `COMMENT ON` chuẩn (repeatable) trong PostgreSQL: [views/gold_views.sql](../../migrations/views/gold_views.sql), bảng truy vết & guardrail: [007_gold_hardening.sql](../../migrations/007_gold_hardening.sql), và chỉ mục migration: [migrations/README.md](../../migrations/README.md)
 - Script đối chiếu snapshot chỉ đọc: [gold_snapshot_report.sql](../../scripts/gold_snapshot_report.sql)
 
 ### Số liệu snapshot đã đối chiếu (`kaggle_v1`, `as_of_date = 2018-08-31`)
