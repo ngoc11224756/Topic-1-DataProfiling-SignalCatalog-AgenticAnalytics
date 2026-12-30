@@ -1,0 +1,25 @@
+# Docker Compose override to point `pyspark-etl` at a remote TLS PostgreSQL (e.g. Neon)
+# while keeping local MinIO (`minio`) for the Bronze/Silver/Gold Parquet lake.
+#
+# Usage (requires Docker Compose v2.24.4+ for `!override`):
+#   docker compose --env-file .env --env-file .env.neon `
+#     -f docker/docker-compose.yml -f docker/docker-compose.neon.yml `
+#     run --rm pyspark-etl --stage gold --dataset-version kaggle_v1 --as-of-date 2018-08-31
+
+services:
+  pyspark-etl:
+    depends_on: !override
+      minio:
+        condition: service_healthy
+    env_file: !override
+      - ../.env
+      - ../.env.neon
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST:?Set POSTGRES_HOST in .env.neon}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-neondb}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env.neon}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.neon}
+      POSTGRES_AGENT_USER: ${POSTGRES_AGENT_USER:-agent_reader}
+      POSTGRES_AGENT_PASSWORD: ${POSTGRES_AGENT_PASSWORD:-}
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-require}
