@@ -920,3 +920,32 @@ def test_db_mark_stale_runs_failed(monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(ValueError, match="stale_minutes"):
             db.mark_stale_runs_failed(stale_minutes=bad_minutes, settings=cfg)
     assert state["connections"] == connections_before
+
+
+def test_postgres_sslmode_and_yoyo_url_encoding(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.common import db
+
+    _set_required_env(monkeypatch)
+    monkeypatch.delenv("POSTGRES_SSLMODE", raising=False)
+    local_cfg = get_settings()
+    assert local_cfg.postgres_sslmode == ""
+    assert "sslmode" not in local_cfg.jdbc_url
+    assert "sslmode" not in local_cfg.psycopg_dsn
+    assert "sslmode" not in db.yoyo_database_url(local_cfg)
+
+    monkeypatch.setenv("POSTGRES_SSLMODE", "  REQUIRE ")
+    monkeypatch.setenv("POSTGRES_USER", "user@org")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "p@ss:w/rd#1%2")
+    neon_cfg = get_settings()
+    assert neon_cfg.postgres_sslmode == "require"
+    assert neon_cfg.jdbc_url.endswith("?sslmode=require")
+    assert neon_cfg.psycopg_dsn.endswith(" sslmode=require")
+    assert db.yoyo_database_url(neon_cfg) == (
+        "postgresql+psycopg://user%40org:p%40ss%3Aw%2Frd%231%252"
+        f"@{neon_cfg.postgres_host}:{neon_cfg.postgres_port}/{neon_cfg.postgres_db}"
+        "?sslmode=require"
+    )
+
+    monkeypatch.setenv("POSTGRES_SSLMODE", "invalid-mode")
+    with pytest.raises(ValueError, match="POSTGRES_SSLMODE"):
+        get_settings()
