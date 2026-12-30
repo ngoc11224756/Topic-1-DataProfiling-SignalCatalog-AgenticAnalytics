@@ -818,6 +818,7 @@ def test_run_silver_dq_lifecycle_tracks_running_to_failed_on_crash(
     make_settings: Callable[..., Settings],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from src.common import db
     from src.pipeline.silver import dq_logging
 
     cfg = make_settings()
@@ -835,7 +836,7 @@ def test_run_silver_dq_lifecycle_tracks_running_to_failed_on_crash(
         return len(kw.get("checks", ()))
 
     monkeypatch.setattr(dq_logging, "start_pipeline_run", _fake_start)
-    monkeypatch.setattr(dq_logging, "complete_pipeline_run", _fake_complete)
+    monkeypatch.setattr(db, "complete_pipeline_run", _fake_complete)
 
     with pytest.raises(ValueError, match="corrupt Bronze record"):
         run_silver(

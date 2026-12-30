@@ -84,23 +84,6 @@ def jdbc_properties(settings: Settings | None = None) -> dict[str, str]:
     }
 
 
-def read_pg(
-    spark: SparkSession,
-    table: str,
-    settings: Settings | None = None,
-    fetchsize: int | None = None,
-) -> DataFrame:
-    cfg = settings or get_settings()
-    props = jdbc_properties(cfg)
-    if fetchsize is not None:
-        props["fetchsize"] = str(fetchsize)
-    return spark.read.jdbc(
-        url=cfg.jdbc_url,
-        table=table,
-        properties=props,
-    )
-
-
 def write_pg(
     df: DataFrame,
     table: str,

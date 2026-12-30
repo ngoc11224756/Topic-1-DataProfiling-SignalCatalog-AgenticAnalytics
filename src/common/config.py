@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import argparse
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
 
@@ -17,6 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
 DEFAULT_SPARK_SHUFFLE_PARTITIONS = 8
+SERVING_DATASET_VERSION = "kaggle_v1"
 
 DEFAULT_SPARK_PACKAGES = (
     "org.postgresql:postgresql:42.7.4,"
@@ -59,6 +62,53 @@ def positive_int(value: str) -> int:
     return parsed
 
 
+def ensure_serving_version(dataset_version: str) -> None:
+    """Block non-serving datasets from overwriting PostgreSQL `gold.*` serving tables."""
+    if dataset_version != SERVING_DATASET_VERSION:
+        raise ValueError(
+            f"PostgreSQL gold.* only serves dataset_version={SERVING_DATASET_VERSION!r}, "
+            f"got {dataset_version!r}. Add --skip-pg-load to write Parquet only."
+        )
+
+
+def _quote_libpq_value(value: str) -> str:
+    """Quote a libpq conninfo value when empty or containing whitespace, `'`, or `\\`."""
+    if value == "" or any(ch.isspace() or ch in {"'", "\\"} for ch in value):
+        escaped = value.replace("\\", "\\\\").replace("'", "\\'")
+        return f"'{escaped}'"
+    return value
+
+
+def validate_required_columns(
+    columns: Sequence[str],
+    table_name: str,
+    required_columns: Sequence[str],
+    *,
+    check_duplicates: bool = False,
+    context: str = "Pipeline",
+) -> None:
+    """Validate that required columns exist (and optionally contain no duplicates)."""
+    if check_duplicates:
+        seen: set[str] = set()
+        duplicates: list[str] = []
+        for col in columns:
+            if col in seen and col not in duplicates:
+                duplicates.append(col)
+            seen.add(col)
+        if duplicates:
+            raise ValueError(
+                f"[{context}] Schema contract violation for table '{table_name}': "
+                f"duplicate column(s): {duplicates}."
+            )
+    present = set(columns)
+    missing = [col for col in required_columns if col not in present]
+    if missing:
+        raise ValueError(
+            f"[{context}] Schema contract violation for table '{table_name}': "
+            f"missing required column(s): {missing}. Present columns: {list(columns)}"
+        )
+
+
 @dataclass(frozen=True)
 class Settings:
     # MinIO / S3 Object Storage (Bronze / Silver / Gold Parquet Lake)
@@ -99,19 +149,50 @@ class Settings:
     @property
     def psycopg_dsn(self) -> str:
         return (
-            f"host={self.postgres_host} port={self.postgres_port} "
-            f"dbname={self.postgres_db} user={self.postgres_user} "
-            f"password={self.postgres_password}"
+            f"host={_quote_libpq_value(self.postgres_host)} port={self.postgres_port} "
+            f"dbname={_quote_libpq_value(self.postgres_db)} "
+            f"user={_quote_libpq_value(self.postgres_user)} "
+            f"password={_quote_libpq_value(self.postgres_password)}"
         )
+
+    def psycopg_connect_kwargs(
+        self,
+        *,
+        user: str | None = None,
+        password: str | None = None,
+        connect_timeout: int | None = None,
+    ) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {
+            "host": self.postgres_host,
+            "port": self.postgres_port,
+            "dbname": self.postgres_db,
+            "user": self.postgres_user if user is None else user,
+            "password": self.postgres_password if password is None else password,
+        }
+        if connect_timeout is not None:
+            kwargs["connect_timeout"] = connect_timeout
+        return kwargs
+
+    def layer_root(
+        self,
+        layer: str,
+        dataset_version: str | None = None,
+        base_uri: str | None = None,
+    ) -> str:
+        if base_uri:
+            return base_uri.rstrip("/")
+        ver = dataset_version or self.dataset_version
+        return f"s3a://{self.minio_bucket}/{layer}/{ver}"
 
     def lake_uri(
         self,
         layer: str,
         table: str,
         dataset_version: str | None = None,
+        base_uri: str | None = None,
     ) -> str:
-        ver = dataset_version or self.dataset_version
-        return f"s3a://{self.minio_bucket}/{layer}/{ver}/{table}"
+        root = self.layer_root(layer, dataset_version=dataset_version, base_uri=base_uri)
+        return f"{root}/{table}"
 
 
 def get_settings() -> Settings:

@@ -43,8 +43,48 @@ jobs:
         run: ruff format --check .
 
       - name: Run pytest
+        run: pytest -v
+
+  postgres-migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_USER: olist
+          POSTGRES_PASSWORD: olist_ci_pass
+          POSTGRES_DB: olist_analytics
+        options: >-
+          --health-cmd "pg_isready -U olist -d olist_analytics"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install package and dev tools
         run: |
-          pytest || code=$?
-          if [ "${code:-0}" -ne 0 ] && [ "${code:-0}" -ne 5 ]; then
-            exit "$code"
-          fi
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run live PostgreSQL migration tests
+        env:
+          PG_LIVE_TEST: "1"
+          POSTGRES_HOST: "127.0.0.1"
+          POSTGRES_PORT: "5432"
+          POSTGRES_USER: "olist"
+          POSTGRES_PASSWORD: "olist_ci_pass"
+          POSTGRES_DB: "olist_analytics"
+          POSTGRES_AGENT_USER: "agent_reader"
+          POSTGRES_AGENT_PASSWORD: "agent_ci_pass"
+          MINIO_ROOT_USER: "ci_minio"
+          MINIO_ROOT_PASSWORD: "ci_minio_pass"
+        run: pytest tests/pipeline/test_pg_migrations_live.py -v
