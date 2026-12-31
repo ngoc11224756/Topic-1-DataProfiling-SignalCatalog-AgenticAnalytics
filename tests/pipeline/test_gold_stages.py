@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
 pytest.importorskip("pyspark")
-
-from test_gold_signals import make_silver
 
 from src.common.step_trace import StepTracer
 from src.pipeline import gold_signals
@@ -32,8 +31,10 @@ def _build(spark: Any, silver: dict[str, Any], **kw: Any) -> tuple[dict[str, Any
     return tables, tracer
 
 
-def test_staged_build_gives_same_tables(spark: Any) -> None:
-    silver = make_silver(spark, ORDERS)
+def test_staged_build_gives_same_tables(
+    spark: Any, make_gold_silver: Callable[..., dict[str, Any]]
+) -> None:
+    silver = make_gold_silver(ORDERS)
     checks: list[dict[str, object]] = []
     staged, tracer = _build(spark, silver, checks_out=checks)
     plain = gold_signals.build_gold_signals(spark, silver, "2018-08-31")
@@ -66,6 +67,7 @@ def test_staged_build_gives_same_tables(spark: Any) -> None:
 )
 def test_error_points_to_the_right_stage(
     spark: Any,
+    make_gold_silver: Callable[..., dict[str, Any]],
     monkeypatch: pytest.MonkeyPatch,
     table: str,
     old: str,
@@ -76,13 +78,15 @@ def test_error_points_to_the_right_stage(
     broken = gold_signals.SIGNAL_SQL[table].replace(old, new)
     assert broken != gold_signals.SIGNAL_SQL[table]
     monkeypatch.setitem(gold_signals.SIGNAL_SQL, table, broken)
-    _, tracer = _build(spark, make_silver(spark, ORDERS))
+    _, tracer = _build(spark, make_gold_silver(ORDERS))
     failed = tracer.failed_step
     assert failed is not None and (failed.phase, failed.name) == (phase, step)
 
 
-def test_input_checks_find_bad_data(spark: Any) -> None:
-    silver = make_silver(spark, ORDERS)
+def test_input_checks_find_bad_data(
+    make_gold_silver: Callable[..., dict[str, Any]],
+) -> None:
+    silver = make_gold_silver(ORDERS)
     for table, df in silver.items():
         if table not in {"order_reviews", "order_payments"}:  # dữ liệu giả thiếu cột khoá
             assert all(chk["passed"] for chk in check_input(df, table)[1])

@@ -61,4 +61,4 @@ python -m src.pipeline.gold_signals --dataset-version kaggle_v1 --as-of-date 201
 # Muốn lưu cả bảng signal của 3 tháng cũ
 python -m src.pipeline.gold_signals --dataset-version kaggle_v1 --as-of-date 2018-08-31 --backfill-months 3 --backfill-full
 ```
-Khách hàng, sản phẩm và người bán giữ lịch sử theo `as_of_date`. `gold.order_signals` chỉ giữ mốc mới nhất, vì sau 30 ngày dưới 1% đơn đổi giá trị.
+Cả bốn bảng signal đều giữ lịch sử theo `as_of_date`; chạy lại cùng một `as_of_date` chỉ thay thế đúng snapshot của ngày đó.

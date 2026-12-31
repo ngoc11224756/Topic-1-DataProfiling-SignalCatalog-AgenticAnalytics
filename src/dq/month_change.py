@@ -296,7 +296,7 @@ def compare_snapshot(
             _save_metrics(settings, dataset_version, as_of, run_id, values)
     except Exception as exc:
         logger.warning("[Gold] run_id=%s month comparison failed: %s", run_id, exc)
-        text = f"{type(exc).__name__}: {exc}"
+        text = tracer.clean(f"{type(exc).__name__}: {exc}")
         return [make_dq_check("month_change_not_run", "gold.*", "P1", False, 1, text)]
     for chk in checks:
         if not chk["passed"]:

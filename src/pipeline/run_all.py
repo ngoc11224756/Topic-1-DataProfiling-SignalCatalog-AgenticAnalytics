@@ -342,6 +342,10 @@ def main(argv: list[str] | None = None) -> None:
                         )
                         bronze_dq_started = False
                 except BaseException as exc:
+                    partial_checks = bronze_tracer.record_checks(
+                        build_bronze_dq_checks(partial_counts, corrupt_counts),
+                        "ingest",
+                    )
                     if bronze_dq_started:
                         record_dq_failure(
                             stage="Bronze",
@@ -349,7 +353,7 @@ def main(argv: list[str] | None = None) -> None:
                             error=exc,
                             elapsed_s=time.monotonic() - bronze_started_at,
                             settings=cfg,
-                            checks=build_bronze_dq_checks(partial_counts, corrupt_counts),
+                            checks=partial_checks,
                             orders_count=partial_counts.get("orders"),
                             customers_count=partial_counts.get("customers"),
                         )

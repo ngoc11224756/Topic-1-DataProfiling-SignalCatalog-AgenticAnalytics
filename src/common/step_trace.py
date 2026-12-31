@@ -124,8 +124,8 @@ class StepTracer:
             step.status = "FAILED"
             step.error_cause = error_cause(phase, exc)
             step.error_type = type(exc).__name__
-            step.error_message = self._clean(str(exc))[:2000]
-            step.error_trace = self._clean(traceback.format_exc())[-8000:]
+            step.error_message = self.clean(str(exc))[:2000]
+            step.error_trace = self.clean(traceback.format_exc())[-8000:]
             raise
         else:
             step.status = "SUCCESS"
@@ -174,7 +174,7 @@ class StepTracer:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as fh:
-                fh.write(self._clean(line) + "\n")
+                fh.write(self.clean(line) + "\n")
         except OSError as exc:
             logger.warning("[Trace] run_id=%s could not write %s: %s", self.run_id, self.path, exc)
             self.path = None
@@ -187,7 +187,7 @@ class StepTracer:
                 logger.debug("[Trace] closing connection failed: %s", exc)
             self._conn = None
 
-    def _clean(self, text: str) -> str:
+    def clean(self, text: str) -> str:
         """Bỏ mật khẩu và ký tự NUL (PostgreSQL không nhận) khỏi nội dung lỗi."""
         text = text.replace("\x00", "")
         if self._settings is not None:

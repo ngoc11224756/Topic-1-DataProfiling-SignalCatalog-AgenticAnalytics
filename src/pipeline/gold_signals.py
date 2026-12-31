@@ -68,7 +68,6 @@ SILVER_INPUTS = ("orders", "order_items", "order_payments", "order_reviews", "pr
 _STAGING_ADVISORY_LOCK_KEY = "olist_gold_signals_swap"
 
 # Khoá chính thực thể của từng bảng Gold (PK bảng là (as_of_date, entity_key)).
-LATEST_ONLY_TABLES = frozenset({"order_signals"})
 GOLD_PRIMARY_KEYS: dict[str, str] = {
     "customer_signals": "customer_unique_id",
     "order_signals": "order_id",
@@ -739,34 +738,36 @@ def _build_tables_by_stage(
     totals_out: dict[str, dict[str, Decimal]],
 ) -> dict[str, DataFrame]:
     """Khúc 1: tính từng phần. Khúc 2: gộp bảng. Kiểm tra P0 sai thì dừng ngay tại khúc đó."""
-    entity_counts: dict[str, int] = {}
-    for table, components in COMPONENTS.items():
-        ctes, _ = split_signal_sql(SIGNAL_SQL[table].format(**params))
-        entity_counts[table] = int(spark.sql(ENTITY_COUNT_SQL[table]).first()[0])
-        for component in components:
-            with tracer.step("compute", f"{table}.{component.name}") as step:
-                df = spark.sql(f"{ctes} SELECT * FROM {component.name}").cache()
-                cached.append(df)
-                df.createOrReplaceTempView(component_view(table, component.name))
-                step.rows_out, checks = check_component(df, table, component, entity_counts[table])
-                checks_out.extend(tracer.record_checks(checks, "compute"))
-                _raise_if_p0_failed(checks)
-
     tables: dict[str, DataFrame] = {}
-    for table in COMPONENTS:
-        _, final_select = split_signal_sql(SIGNAL_SQL[table].format(**params))
-        with tracer.step("merge", table) as step:
-            df = spark.sql(
-                f"SELECT DATE '{cutoff}' AS as_of_date, s.* "
-                f"FROM ({merge_sql(table, final_select)}) s"
-            ).cache()
-            cached.append(df)
-            step.rows_out, totals_out[table], checks = check_merge(
-                spark, df, table, entity_counts[table]
-            )
-            checks_out.extend(tracer.record_checks(checks, "merge"))
-            _raise_if_p0_failed(checks)
-        tables[table] = df
+    for table, components in COMPONENTS.items():
+        ctes, final_select = split_signal_sql(SIGNAL_SQL[table].format(**params))
+        entity_count = int(spark.sql(ENTITY_COUNT_SQL[table]).first()[0])
+        table_components: list[DataFrame] = []
+        try:
+            for component in components:
+                with tracer.step("compute", f"{table}.{component.name}") as step:
+                    df = spark.sql(f"{ctes} SELECT * FROM {component.name}").cache()
+                    table_components.append(df)
+                    df.createOrReplaceTempView(component_view(table, component.name))
+                    step.rows_out, checks = check_component(df, table, component, entity_count)
+                    checks_out.extend(tracer.record_checks(checks, "compute"))
+                    _raise_if_p0_failed(checks)
+
+            with tracer.step("merge", table) as step:
+                merged = spark.sql(
+                    f"SELECT DATE '{cutoff}' AS as_of_date, s.* "
+                    f"FROM ({merge_sql(table, final_select)}) s"
+                ).cache()
+                cached.append(merged)
+                step.rows_out, totals_out[table], checks = check_merge(
+                    spark, merged, table, entity_count
+                )
+                checks_out.extend(tracer.record_checks(checks, "merge"))
+                _raise_if_p0_failed(checks)
+            tables[table] = merged
+        finally:
+            for comp_df in table_components:
+                comp_df.unpersist()
     return tables
 
 
@@ -1073,11 +1074,9 @@ def load_gold_to_postgres(
                 )
                 for table, cols in GOLD_TABLE_COLUMNS.items():
                     staging_ident = sql.Identifier(staging_tables[table])
-                    # Đơn hàng gần như không đổi sau khi giao nên chỉ giữ snapshot mới nhất.
-                    operator = "<=" if table in LATEST_ONLY_TABLES else "="
                     cur.execute(
-                        sql.SQL("DELETE FROM gold.{} WHERE as_of_date {} %s").format(
-                            sql.Identifier(table), sql.SQL(operator)
+                        sql.SQL("DELETE FROM gold.{} WHERE as_of_date = %s").format(
+                            sql.Identifier(table)
                         ),
                         (cutoff,),
                     )

@@ -40,6 +40,7 @@ def test_error_is_in_file_even_when_database_is_down(
     assert (last["status"], last["phase"], last["error_cause"]) == ("FAILED", "merge", "merge")
     assert "Traceback" in last["error_trace"]
     assert "test_password" not in json.dumps(records)
+    assert tracer.clean("secret test_password") == "secret ***"
     assert tracer.failed_step is not None and tracer.failed_step.name == "customer_signals"
 
 
