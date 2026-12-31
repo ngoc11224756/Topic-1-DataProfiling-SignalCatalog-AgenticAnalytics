@@ -142,7 +142,9 @@ db_url = URL.create(
 
 engine = create_engine(db_url, connect_args={"connect_timeout": 15}, pool_pre_ping=True)
 
-df = pd.read_sql("SELECT action, COUNT(*) AS cnt FROM gold.v_customer_actions GROUP BY action;", engine)
+df = pd.read_sql(
+    "SELECT action, COUNT(*) AS cnt FROM gold.v_customer_actions GROUP BY action;", engine
+)
 print(df)
 ```
 
