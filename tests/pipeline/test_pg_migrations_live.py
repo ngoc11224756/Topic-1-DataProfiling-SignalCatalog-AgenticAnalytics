@@ -85,11 +85,10 @@ def test_agent_reader_privileges_and_guardrails() -> None:
 
     try:
         with psycopg.connect(
-            host=cfg.postgres_host,
-            port=cfg.postgres_port,
-            dbname=cfg.postgres_db,
-            user=cfg.postgres_agent_user,
-            password=cfg.postgres_agent_password,
+            **cfg.psycopg_connect_kwargs(
+                user=cfg.postgres_agent_user,
+                password=cfg.postgres_agent_password,
+            )
         ) as agent_conn:
             with agent_conn.cursor() as cur:
                 cur.execute("SHOW statement_timeout;")

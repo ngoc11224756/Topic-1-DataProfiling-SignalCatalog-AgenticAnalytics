@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, TypeVar
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import psycopg
 from psycopg import sql
@@ -71,10 +71,13 @@ def yoyo_database_url(settings: Settings | None = None) -> str:
     cfg = settings or get_settings()
     encoded_user = quote(cfg.postgres_user, safe="")
     encoded_password = quote(cfg.postgres_password, safe="")
-    return (
+    base = (
         f"postgresql+psycopg://{encoded_user}:{encoded_password}"
         f"@{cfg.postgres_host}:{cfg.postgres_port}/{cfg.postgres_db}"
     )
+    if cfg.postgres_sslmode:
+        return f"{base}?{urlencode({'sslmode': cfg.postgres_sslmode})}"
+    return base
 
 
 def sync_agent_reader_password(settings: Settings | None = None) -> None:

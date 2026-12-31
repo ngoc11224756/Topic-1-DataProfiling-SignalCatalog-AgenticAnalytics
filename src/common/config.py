@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from dotenv import load_dotenv
 
@@ -25,6 +26,10 @@ DEFAULT_SPARK_PACKAGES = (
     "org.postgresql:postgresql:42.7.4,"
     "org.apache.hadoop:hadoop-aws:3.4.1,"
     "org.apache.spark:spark-hadoop-cloud_2.13:4.0.0"
+)
+
+VALID_POSTGRES_SSLMODES = frozenset(
+    {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
 )
 
 
@@ -49,6 +54,16 @@ def _parse_positive_int_env(name: str, default: int) -> int:
     if parsed < 1:
         raise ValueError(f"Invalid {name}={raw!r}: expected a positive integer (>= 1).")
     return parsed
+
+
+def _parse_postgres_sslmode(raw: str) -> str:
+    mode = raw.strip().lower()
+    if not mode:
+        return ""
+    if mode not in VALID_POSTGRES_SSLMODES:
+        allowed = ", ".join(sorted(VALID_POSTGRES_SSLMODES))
+        raise ValueError(f"Invalid POSTGRES_SSLMODE={raw!r}: expected one of {allowed}.")
+    return mode
 
 
 def positive_int(value: str) -> int:
@@ -141,19 +156,26 @@ class Settings:
     dataset_version: str
     as_of_date: str
     spark_shuffle_partitions: int = DEFAULT_SPARK_SHUFFLE_PARTITIONS
+    postgres_sslmode: str = ""
 
     @property
     def jdbc_url(self) -> str:
-        return f"jdbc:postgresql://{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        base = f"jdbc:postgresql://{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        if self.postgres_sslmode:
+            return f"{base}?{urlencode({'sslmode': self.postgres_sslmode})}"
+        return base
 
     @property
     def psycopg_dsn(self) -> str:
-        return (
+        dsn = (
             f"host={_quote_libpq_value(self.postgres_host)} port={self.postgres_port} "
             f"dbname={_quote_libpq_value(self.postgres_db)} "
             f"user={_quote_libpq_value(self.postgres_user)} "
             f"password={_quote_libpq_value(self.postgres_password)}"
         )
+        if self.postgres_sslmode:
+            dsn = f"{dsn} sslmode={self.postgres_sslmode}"
+        return dsn
 
     def psycopg_connect_kwargs(
         self,
@@ -171,6 +193,8 @@ class Settings:
         }
         if connect_timeout is not None:
             kwargs["connect_timeout"] = connect_timeout
+        if self.postgres_sslmode:
+            kwargs["sslmode"] = self.postgres_sslmode
         return kwargs
 
     def layer_root(
@@ -231,4 +255,5 @@ def get_settings() -> Settings:
         spark_shuffle_partitions=_parse_positive_int_env(
             "SPARK_SHUFFLE_PARTITIONS", DEFAULT_SPARK_SHUFFLE_PARTITIONS
         ),
+        postgres_sslmode=_parse_postgres_sslmode(os.getenv("POSTGRES_SSLMODE", "")),
     )
