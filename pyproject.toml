@@ -37,7 +37,7 @@ eda = [
 ]
 dev = [
     "pytest>=8.0.0",
-    "ruff>=0.4.0",
+    "ruff==0.17.8",
     "pre-commit>=3.7.0",
 ]
 
