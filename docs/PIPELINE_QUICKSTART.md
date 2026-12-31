@@ -144,6 +144,7 @@ Get-Content -Raw scripts/gold_snapshot_report.sql | docker exec -i olist_dw sh -
 >   run --rm pyspark-etl --stage gold --dataset-version kaggle_v1 --as-of-date 2018-08-31
 > ```
 > Tham khảo chi tiết 24 check DQ tầng Gold tại [gold_dq_checks.md](pipeline/gold_dq_checks.md).
+> Thành viên làm Agent M4 / EDA chỉ cần truy vấn đọc trên Neon (bằng `agent_reader`, không cần Docker/MinIO): xem [neon_access.md](m4/neon_access.md).
 
 ---
 
