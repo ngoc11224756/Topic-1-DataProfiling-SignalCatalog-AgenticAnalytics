@@ -25,6 +25,18 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+# Số dòng của bộ Olist gốc trên Kaggle (`docs/m1/m1_tonghop_report.md`, mục 1.1).
+RAW_ROW_COUNTS: dict[str, int] = {
+    "orders": 99_441,
+    "order_items": 112_650,
+    "order_payments": 103_886,
+    "order_reviews": 99_224,
+    "customers": 99_441,
+    "products": 32_951,
+    "sellers": 3_095,
+    "geolocation": 1_000_163,
+    "product_category_name_translation": 71,
+}
 CORRUPT_RECORD_COLUMN = "_corrupt_record"
 # Only `order_reviews` has embedded newlines in quoted fields (review_comment_message).
 # Disabling `multiLine` on the other 8 tables lets Spark split large CSVs across cores.
@@ -336,6 +348,29 @@ def build_bronze_dq_checks(
                 corrupt == 0,
                 corrupt,
                 f"Captured {corrupt} corrupt CSV row(s) in {CORRUPT_RECORD_COLUMN}.",
+            )
+        )
+    return checks
+
+
+def build_raw_row_checks(
+    row_counts: Mapping[str, int], dataset_version: str
+) -> list[dict[str, object]]:
+    """So số dòng raw với bộ Olist gốc. File gốc cố định nên lệch dòng nào cũng cảnh báo (P1)."""
+    if dataset_version.startswith("sample"):
+        return []
+    checks = []
+    for table, expected in RAW_ROW_COUNTS.items():
+        rows = int(row_counts.get(table, 0))
+        diff = rows - expected
+        checks.append(
+            make_dq_check(
+                "raw_row_count",
+                f"bronze.{table}",
+                "P1",
+                diff == 0,
+                abs(diff),
+                f"rows={rows}, original={expected} ({diff / expected:+.2%}).",
             )
         )
     return checks

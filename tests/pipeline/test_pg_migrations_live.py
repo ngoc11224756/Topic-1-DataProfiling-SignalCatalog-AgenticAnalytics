@@ -34,6 +34,8 @@ def test_yoyo_migrations_apply_and_are_idempotent() -> None:
         "gold.v_order_alerts",
         "gold.v_product_actions",
         "gold.v_seller_actions",
+        "dq.pipeline_steps",
+        "dq.snapshot_metrics",
     ]
     with get_connection(cfg) as conn:
         with conn.cursor() as cur:
@@ -54,6 +56,8 @@ def test_yoyo_migrations_apply_and_are_idempotent() -> None:
             view_desc_row = cur.fetchone()
             assert view_desc_row is not None
             assert "gold.order_signals omits order_status" in view_desc_row[0]
+
+            cur.execute("SELECT phase FROM dq.dq_check_results LIMIT 0;")
 
 
 def test_agent_reader_privileges_and_guardrails() -> None:
@@ -81,6 +85,8 @@ def test_agent_reader_privileges_and_guardrails() -> None:
         "gold.city_ref",
         "dq.pipeline_runs",
         "dq.dq_check_results",
+        "dq.pipeline_steps",
+        "dq.snapshot_metrics",
     ]
 
     try:

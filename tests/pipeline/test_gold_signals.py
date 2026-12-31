@@ -28,9 +28,7 @@ ORDER_SCHEMA = (
 )
 
 
-def _build(
-    spark: Any, orders: list[dict], reviews: list[tuple] = ()
-) -> tuple[dict[str, dict], list[dict[str, object]]]:
+def make_silver(spark: Any, orders: list[dict], reviews: list[tuple] = ()) -> dict[str, Any]:
     """orders: id, cust, ago (ngày trước mốc), delivered (ngày trước mốc), late, inst, pay, sellers."""
     o_rows, i_rows = [], []
     for o in orders:
@@ -62,7 +60,7 @@ def _build(
             )
         )
         i_rows += [(o["id"], k, "p1", s, Decimal(100)) for k, s in enumerate(sellers, 1)]
-    silver = {
+    return {
         "orders": spark.createDataFrame(o_rows, ORDER_SCHEMA),
         "order_items": spark.createDataFrame(
             i_rows,
@@ -87,7 +85,12 @@ def _build(
             [("p1", "toys")], "product_id string, product_category_name_en string"
         ),
     }
-    tables = build_gold_signals(spark, silver, "2018-08-31")
+
+
+def _build(
+    spark: Any, orders: list[dict], reviews: list[tuple] = ()
+) -> tuple[dict[str, dict], list[dict[str, object]]]:
+    tables = build_gold_signals(spark, make_silver(spark, orders, reviews), "2018-08-31")
     for name, expected_cols in GOLD_TABLE_COLUMNS.items():
         assert tuple(tables[name].columns) == expected_cols
     dq_result = evaluate_gold_dq(spark, tables)

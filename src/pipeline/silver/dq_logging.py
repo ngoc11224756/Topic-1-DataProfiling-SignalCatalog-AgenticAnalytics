@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from src.common.config import Settings
 from src.common.db import (
@@ -92,13 +92,14 @@ def start_silver_dq_run(
 def complete_silver_dq_run(
     report: SilverRunReport,
     settings: Settings,
+    extra_checks: Sequence[Mapping[str, object]] = (),
 ) -> int:
     """Persist all Silver DQ checks and mark the run SUCCESS or WARN in a single transaction."""
     all_checks, orders_cnt, customers_cnt = _collect_dq_summary(report.tables)
     _, checks_written = finalize_dq_run(
         stage="Silver",
         run_id=report.run_id,
-        checks=all_checks,
+        checks=[{**chk, "phase": "clean"} for chk in (*all_checks, *extra_checks)],
         elapsed_s=report.total_elapsed_s,
         settings=settings,
         orders_count=orders_cnt,
@@ -114,6 +115,7 @@ def fail_silver_dq_run(
     partial_tables: Mapping[str, SilverTableStats],
     elapsed_s: float,
     settings: Settings,
+    extra_checks: Sequence[Mapping[str, object]] = (),
 ) -> None:
     """Record FAILED status (and any completed-table checks) without masking the original error."""
     partial_checks, orders_cnt, customers_cnt = _collect_dq_summary(partial_tables)
@@ -123,7 +125,7 @@ def fail_silver_dq_run(
         error=error,
         elapsed_s=elapsed_s,
         settings=settings,
-        checks=partial_checks,
+        checks=[{**chk, "phase": "clean"} for chk in (*partial_checks, *extra_checks)],
         orders_count=orders_cnt,
         customers_count=customers_cnt,
         context_detail=f"{len(partial_tables)}/{len(SILVER_TABLES)} tables completed",

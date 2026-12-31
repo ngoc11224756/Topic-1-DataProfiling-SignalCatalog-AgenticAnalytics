@@ -50,8 +50,10 @@ from src.common.logging_utils import (
     install_sigterm_handler,
 )
 from src.common.spark_pg import get_spark
+from src.common.step_trace import StepTracer
 from src.pipeline.bronze_ingest import (
     build_bronze_dq_checks,
+    build_raw_row_checks,
     run_bronze_batch,
     run_bronze_stream,
 )
@@ -296,21 +298,38 @@ def main(argv: list[str] | None = None) -> None:
                     bronze_dq_started = True
                 partial_counts: dict[str, int] = {}
                 corrupt_counts: dict[str, int] = {}
+                bronze_tracer = StepTracer(bronze_run_id, cfg, to_database=not args.skip_dq_log)
                 try:
-                    counts = run_bronze_batch(
-                        spark,
-                        input_dir=input_dir,
-                        dataset_version=args.dataset_version,
-                        settings=cfg,
-                        max_workers=args.max_workers,
-                        run_id=bronze_run_id,
-                        fail_on_corrupt=args.fail_on_corrupt,
-                        counts_out=partial_counts,
-                        corrupt_counts_out=corrupt_counts,
+                    with bronze_tracer.step("ingest", "bronze_tables") as step:
+                        counts = run_bronze_batch(
+                            spark,
+                            input_dir=input_dir,
+                            dataset_version=args.dataset_version,
+                            settings=cfg,
+                            max_workers=args.max_workers,
+                            run_id=bronze_run_id,
+                            fail_on_corrupt=args.fail_on_corrupt,
+                            counts_out=partial_counts,
+                            corrupt_counts_out=corrupt_counts,
+                        )
+                        step.rows_out = sum(counts.values())
+                    bronze_checks = bronze_tracer.record_checks(
+                        [
+                            *build_bronze_dq_checks(counts, corrupt_counts),
+                            *build_raw_row_checks(counts, args.dataset_version),
+                        ],
+                        "ingest",
                     )
+                    for chk in bronze_checks:
+                        if not chk["passed"]:
+                            logger.warning(
+                                "[Bronze] %s %s: %s",
+                                chk["target_table"],
+                                chk["rule_name"],
+                                chk["details"],
+                            )
                     bronze_elapsed_s = time.monotonic() - bronze_started_at
                     if bronze_dq_started:
-                        bronze_checks = build_bronze_dq_checks(counts, corrupt_counts)
                         finalize_dq_run(
                             stage="Bronze",
                             run_id=bronze_run_id,
@@ -323,6 +342,10 @@ def main(argv: list[str] | None = None) -> None:
                         )
                         bronze_dq_started = False
                 except BaseException as exc:
+                    partial_checks = bronze_tracer.record_checks(
+                        build_bronze_dq_checks(partial_counts, corrupt_counts),
+                        "ingest",
+                    )
                     if bronze_dq_started:
                         record_dq_failure(
                             stage="Bronze",
@@ -330,11 +353,13 @@ def main(argv: list[str] | None = None) -> None:
                             error=exc,
                             elapsed_s=time.monotonic() - bronze_started_at,
                             settings=cfg,
-                            checks=build_bronze_dq_checks(partial_counts, corrupt_counts),
+                            checks=partial_checks,
                             orders_count=partial_counts.get("orders"),
                             customers_count=partial_counts.get("customers"),
                         )
                     raise
+                finally:
+                    bronze_tracer.close()
 
                 total_rows = sum(counts.values())
                 bronze_rows = [[tbl, f"{cnt:,}"] for tbl, cnt in counts.items()]

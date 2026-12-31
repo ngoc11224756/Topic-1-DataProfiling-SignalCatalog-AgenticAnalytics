@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from src.common import db
+from src.common import db, step_trace
 from src.common.config import PROJECT_ROOT, Settings
 from src.pipeline import gold_signals, run_all
 from src.pipeline.gold_signals import GOLD_PRIMARY_KEYS, GOLD_TABLE_COLUMNS, GoldDQResult
@@ -739,6 +739,7 @@ def test_gold_dq_lifecycle_success_and_failure(
         ___: str,
         *,
         cache_base: bool = False,
+        **_kw: Any,
     ) -> tuple[dict[str, _FakeDataFrame], list[_FakeDataFrame]]:
         assert cache_base is True
         fake_frames.clear()
@@ -794,6 +795,13 @@ def test_gold_dq_lifecycle_success_and_failure(
         pg_loads.append({"as_of": as_of, "settings": settings, **kw})
         return dict(good_counts)
 
+    def _no_database(_: Settings) -> None:
+        raise ConnectionError("no database in this test")
+
+    monkeypatch.setattr(step_trace, "get_connection", _no_database)
+    monkeypatch.setattr(gold_signals, "check_input", lambda _df, _table: (1, []))
+    monkeypatch.setattr(gold_signals, "check_input_money", lambda _silver: [])
+    monkeypatch.setattr(gold_signals, "compare_snapshot", lambda *_: [])
     monkeypatch.setattr(gold_signals, "_build_gold_signals_with_base", _fake_build_with_base)
     monkeypatch.setattr(
         gold_signals,
@@ -835,7 +843,7 @@ def test_gold_dq_lifecycle_success_and_failure(
     assert completions[0]["status"] == "SUCCESS"
     assert completions[0]["orders_count"] == 20
     assert completions[0]["customers_count"] == 10
-    assert completions[0]["checks"] == good_checks
+    assert completions[0]["checks"] == [{**chk, "phase": "merge"} for chk in good_checks]
     assert all(df.unpersisted for df in fake_frames.values())
     assert all(df.unpersisted for df in fake_base_frames)
     assert any(
@@ -958,7 +966,7 @@ def test_gold_dq_lifecycle_success_and_failure(
     assert not any(ev.startswith("parquet:") for ev in events)
     assert len(completions) == 1
     assert completions[0]["status"] == "FAILED"
-    assert completions[0]["checks"] == bad_checks
+    assert completions[0]["checks"] == [{**chk, "phase": "merge"} for chk in bad_checks]
     assert all(df.unpersisted for df in fake_frames.values())
     assert all(df.unpersisted for df in fake_base_frames)
 
