@@ -7,6 +7,7 @@ import time
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from src.common.config import validate_required_columns as _validate_required_columns
 from src.common.logging_utils import get_logger
 from src.pipeline.bronze_ingest import CORRUPT_RECORD_COLUMN, EXPECTED_COLUMNS
 from src.pipeline.silver.config import (
@@ -135,12 +136,56 @@ def validate_required_columns(
     required_columns: tuple[str, ...],
 ) -> None:
     """Fail fast with a clear schema contract error if Bronze is missing expected columns."""
-    missing = [col for col in required_columns if col not in df.columns]
-    if missing:
-        raise ValueError(
-            f"[Silver] Schema contract violation for Bronze table '{table_name}': "
-            f"missing required column(s): {missing}. Present columns: {df.columns}"
+    _validate_required_columns(df.columns, table_name, required_columns, context="Silver")
+
+
+def _delete_uri_if_exists(spark: SparkSession, uri: str) -> None:
+    """Remove a stale Hadoop/S3A/local directory if it exists (best-effort)."""
+    try:
+        jvm = spark._jvm
+        jsc = spark._jsc
+        path = jvm.org.apache.hadoop.fs.Path(uri)
+        fs = path.getFileSystem(jsc.hadoopConfiguration())
+        if fs.exists(path):
+            fs.delete(path, True)
+            logger.info("[Silver] Cleared stale quarantine directory: %s", uri)
+    except Exception as exc:
+        logger.warning(
+            "[Silver] Unable to clear stale quarantine directory %s: %s",
+            uri,
+            exc,
         )
+
+
+def _handle_quarantine_df(
+    spark: SparkSession | None,
+    quarantined_df: DataFrame,
+    count: int,
+    *,
+    table_name: str,
+    label: str,
+    quarantine_uri: str,
+    on_corrupt: str,
+) -> None:
+    """Fail fast, write quarantine Parquet, or clear a stale quarantine directory."""
+    if count > 0:
+        if on_corrupt == "fail":
+            raise ValueError(f"[Silver] Table '{table_name}' contains {count} {label}.")
+        logger.warning(
+            "[Silver] table=%s quarantining %d %s -> %s",
+            table_name,
+            count,
+            label,
+            quarantine_uri,
+        )
+        (
+            quarantined_df.write.mode("overwrite")
+            .option("compression", "snappy")
+            .parquet(quarantine_uri)
+        )
+        return
+    if spark is not None:
+        _delete_uri_if_exists(spark, quarantine_uri)
 
 
 def quarantine_null_pk(
@@ -159,19 +204,16 @@ def quarantine_null_pk(
     null_pk_cond = reduce(or_, [F.col(col).isNull() for col in pk_cols])
     null_pk_df = df.filter(null_pk_cond)
     null_pk_count = int(null_pk_df.count())
+    _handle_quarantine_df(
+        getattr(df, "sparkSession", None),
+        null_pk_df,
+        null_pk_count,
+        table_name=table_name,
+        label=f"row(s) with NULL primary key column(s) {pk_cols}",
+        quarantine_uri=quarantine_uri,
+        on_corrupt=on_corrupt,
+    )
     if null_pk_count > 0:
-        if on_corrupt == "fail":
-            raise ValueError(
-                f"[Silver] Table '{table_name}' contains {null_pk_count} row(s) with NULL "
-                f"primary key column(s) {pk_cols}."
-            )
-        logger.warning(
-            "[Silver] table=%s quarantining %d NULL-PK row(s) -> %s",
-            table_name,
-            null_pk_count,
-            quarantine_uri,
-        )
-        (null_pk_df.write.mode("overwrite").option("compression", "snappy").parquet(quarantine_uri))
         return df.filter(~null_pk_cond), null_pk_count
     return df, 0
 
@@ -246,29 +288,18 @@ def read_bronze_clean(
     corrupt_rows = 0
 
     if CORRUPT_RECORD_COLUMN in df.columns:
-        corrupt_rows = int(
-            df.select(CORRUPT_RECORD_COLUMN)
-            .filter(F.col(CORRUPT_RECORD_COLUMN).isNotNull())
-            .count()
+        corrupt_df = df.filter(F.col(CORRUPT_RECORD_COLUMN).isNotNull())
+        corrupt_rows = int(corrupt_df.select(CORRUPT_RECORD_COLUMN).count())
+        _handle_quarantine_df(
+            spark,
+            corrupt_df,
+            corrupt_rows,
+            table_name=table_name,
+            label="corrupt Bronze record(s)",
+            quarantine_uri=quarantine_uri,
+            on_corrupt=on_corrupt,
         )
         if corrupt_rows > 0:
-            if on_corrupt == "fail":
-                raise ValueError(
-                    f"[Silver] Table '{table_name}' contains {corrupt_rows} corrupt Bronze "
-                    "record(s)."
-                )
-            logger.warning(
-                "[Silver] table=%s quarantining %d corrupt Bronze record(s) -> %s",
-                table_name,
-                corrupt_rows,
-                quarantine_uri,
-            )
-            (
-                df.filter(F.col(CORRUPT_RECORD_COLUMN).isNotNull())
-                .write.mode("overwrite")
-                .option("compression", "snappy")
-                .parquet(quarantine_uri)
-            )
             df = df.filter(F.col(CORRUPT_RECORD_COLUMN).isNull())
         df = df.drop(CORRUPT_RECORD_COLUMN)
 

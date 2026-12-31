@@ -41,7 +41,7 @@ Catalog gồm 15 signal thuộc 4 profiling: khách hàng, đơn hàng, sản ph
 
 ## 3. Khách hàng
 
-Bốn signal dưới đây nằm trong bảng `gold.customer_signals`, khoá chính ghép `(as_of_date, customer_unique_id)` (mỗi dòng là một khách tại một ngày mốc). Cột phụ: `last_monthly_payment`, `days_since_delivery`, `last_installments`.
+Bốn signal dưới đây nằm trong bảng `gold.customer_signals`, khoá chính ghép `(as_of_date, customer_unique_id)` (mỗi dòng là một khách tại một ngày mốc). Cột phụ: `last_monthly_payment`, `days_since_delivery`, `last_installments`, `purchased_product_ids`.
 
 ### 1. `monetary_total`
 
@@ -237,7 +237,7 @@ FROM last_order;
 
 ## 4. Đơn hàng
 
-Ba signal dưới đây nằm trong bảng `gold.order_signals`, khoá chính ghép `(as_of_date, order_id)` (mỗi dòng là một đơn tại một ngày mốc). Cột phụ: `region_late_rate_prior`, `customer_unique_id`, `customer_state`, `order_purchase_ts`, `delivery_state`, `days_since_delivery`.
+Ba signal dưới đây nằm trong bảng `gold.order_signals`, khoá chính ghép `(as_of_date, order_id)` (mỗi dòng là một đơn tại một ngày mốc). Cột phụ: `region_late_rate_prior`, `customer_unique_id`, `customer_state`, `order_purchase_ts`, `delivery_state`, `days_since_delivery`, `order_estimated_ts`.
 
 ### 5. `basket_type`
 

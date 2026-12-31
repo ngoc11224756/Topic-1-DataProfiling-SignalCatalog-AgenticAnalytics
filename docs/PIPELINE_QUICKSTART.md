@@ -115,10 +115,10 @@ docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoin
 > **Biến môi trường tùy chọn (tuning & logging, xem `.env.example`):** `SPARK_SHUFFLE_PARTITIONS` (mặc định `8`), `SPARK_LOG_LEVEL` (mặc định `ERROR` để giảm log nhiễu của Spark JVM), `LOG_FORMAT=pretty|json` (mặc định `pretty`), `LOG_LEVEL=INFO`.
 
 ### Bước 6: Chạy tầng Gold (Silver Parquet → Gold Parquet trên MinIO + PostgreSQL `gold.*` & views)
-Tầng Gold tính 15 signal M2 theo `as_of_date` (mặc định `AS_OF_DATE=2018-08-31`), bổ sung các cột phụ phục vụ nối bảng và hành động (`last_installments`, `customer_unique_id`, `customer_state`, `order_purchase_ts`, `delivery_state`, `days_since_delivery`, `sector`, `median_price`, `main_seller_id`, `orders_30d`), chạy kiểm tra DQ P0/P1 (không rỗng, PK không null/trùng, domain enum, khoảng giá trị, đối chiếu `monetary_total` với Silver, phủ FK `customer_unique_id` và `main_seller_id`), ghi Parquet vào `s3a://olist-lake/gold/<dataset_version>/<table>/as_of=<ngày>/`, sau đó nạp nguyên tử vào PostgreSQL thông qua schema tạm `staging.*` (trong 1 transaction duy nhất thay thế đúng snapshot `as_of_date`, giữ nguyên lịch sử ngày khác). Các bảng nền (`004_gold_signals.sql`), 4 view hành động + `COMMENT ON` (`005_gold_views.sql`, chỉnh lại ở `006_gold_view_fixes.sql`) và từ điển dữ liệu ([gold_data_dictionary.md](m2/gold_data_dictionary.md)) cấp quyền `SELECT` cho `agent_reader` (không cấp quyền trên `staging`).
+Tầng Gold tính 15 signal M2 theo `as_of_date` (mặc định `AS_OF_DATE=2018-08-31`), bổ sung các cột phụ phục vụ nối bảng và hành động (`last_installments`, `purchased_product_ids`, `customer_unique_id`, `customer_state`, `order_purchase_ts`, `delivery_state`, `days_since_delivery`, `order_estimated_ts`, `sector`, `median_price`, `main_seller_id`, `orders_30d`), chạy kiểm tra DQ P0/P1 (không rỗng, PK không null/trùng, domain enum, khoảng giá trị, đối chiếu `monetary_total` với Silver, phủ FK `customer_unique_id` và `main_seller_id`), nạp nguyên tử vào PostgreSQL thông qua schema tạm `staging.*` (trong 1 transaction duy nhất có advisory lock, cập nhật `gold.snapshot_registry` và thay thế đúng snapshot `as_of_date`, giữ nguyên lịch sử ngày khác), sau đó ghi Parquet vào `s3a://olist-lake/gold/<dataset_version>/<table>/as_of=<ngày>/` (và tự động làm mới `gold.city_ref` khi chạy qua `run_all` nếu không truyền `--skip-location-ref`). Các bảng nền (`004_gold_signals.sql`), 2 cột bổ sung (`006_gold_view_fixes.sql`), bảng truy vết + guardrail `agent_reader` (`007_gold_hardening.sql`), 4 view hành động + `COMMENT ON` lặp lại được (`migrations/views/gold_views.sql`) và từ điển dữ liệu ([gold_data_dictionary.md](m2/gold_data_dictionary.md)) cấp quyền `SELECT` cho `agent_reader` (không cấp quyền trên `staging`).
 
 ```powershell
-# Chạy riêng tầng Gold (tự chạy yoyo migration 004/005/006, ghi MinIO + nạp Postgres + log DQ)
+# Chạy riêng tầng Gold (tự chạy yoyo migration 004/005/006/007 + migrations/views/gold_views.sql, nạp Postgres + ghi MinIO + log DQ + làm mới gold.city_ref trừ khi --skip-location-ref)
 docker compose --env-file .env -f docker/docker-compose.yml run --rm pyspark-etl --stage gold --dataset-version kaggle_v1 --as-of-date 2018-08-31
 
 # Chạy Gold chỉ ghi Parquet lên MinIO (bỏ qua nạp Postgres gold.*)
@@ -137,6 +137,14 @@ docker compose --env-file .env -f docker/docker-compose.yml run --rm --entrypoin
 # Chạy báo cáo đối chiếu snapshot chỉ đọc trong PostgreSQL
 Get-Content -Raw scripts/gold_snapshot_report.sql | docker exec -i olist_dw sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'
 ```
+
+> **Nạp Gold lên PostgreSQL managed có TLS (vd. Neon):** tạo file `.env.neon` (đã gitignore) khai báo `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_AGENT_PASSWORD`, và `POSTGRES_SSLMODE=require`, rồi chạy với override [docker-compose.neon.yml](../docker/docker-compose.neon.yml) (giữ MinIO cục bộ, dùng kết nối **direct** không `-pooler`):
+> ```powershell
+> docker compose --env-file .env -f docker/docker-compose.yml -f docker/docker-compose.neon.yml `
+>   run --rm pyspark-etl --stage gold --dataset-version kaggle_v1 --as-of-date 2018-08-31
+> ```
+> Tham khảo chi tiết 24 check DQ tầng Gold tại [gold_dq_checks.md](pipeline/gold_dq_checks.md).
+> Thành viên làm Agent M4 / EDA chỉ cần truy vấn đọc trên Neon (bằng `agent_reader`, không cần Docker/MinIO): xem [neon_access.md](m4/neon_access.md).
 
 ---
 
@@ -181,10 +189,10 @@ silver_orders_df.show(5)
 ---
 
 ## 5. Quản lý migration PostgreSQL bằng `yoyo`
-Toàn bộ DDL cho tầng `gold` và `dq` nằm trong thư mục `migrations/` và được theo dõi tự động bởi `yoyo`:
+Toàn bộ DDL đánh số (`001`–`007`: schema, bảng, cột, index, role/guardrail) nằm trong thư mục `migrations/` và được theo dõi tự động bởi `yoyo`. Bốn view hành động (`gold.v_*`) được giữ tại một file chuẩn lặp lại được (`migrations/views/gold_views.sql`) để sửa view không phải thêm file đánh số mới; xem chỉ mục đầy đủ tại [migrations/README.md](../migrations/README.md).
 
 ```powershell
-# Tự đọc thông tin kết nối từ .env và chạy toàn bộ migration mới
+# Tự đọc .env, chạy migration yoyo mới, áp dụng lại migrations/views/*.sql và đồng bộ mật khẩu agent_reader
 python -m src.common.db
 ```
 
@@ -193,8 +201,8 @@ python -m src.common.db
 ## 6. Chạy kiểm thử tự động (`pytest`) & Kiểm tra code (`ruff`)
 
 Bộ test gồm `tests/test_profiling.py` (unit test thuần Python cho bước nạp `dq.eda_*`) và 6 file trong `tests/pipeline/` (dùng chung fixture `spark` và `make_settings` trong `tests/pipeline/conftest.py`):
-- **`tests/pipeline/test_config_and_spark_helpers.py`:** Unit test thuần Python kiểm tra cấu hình Spark/S3A Magic Committer, `SPARK_SHUFFLE_PARTITIONS`, tham số PostgreSQL JDBC (`reWriteBatchedInserts`, `fetchsize`), transaction đơn ghi batch DQ (`complete_pipeline_run`, `log_dq_checks_batch`, `finish_pipeline_run`, `log_dq_check`), tách **UTF-8 BOM**, schema contract (`EXPECTED_COLUMNS`), formatter pretty/JSON và bảng ASCII. Chạy rất nhanh trên máy cục bộ và trực tiếp trên GitHub Actions CI (không cần cài `pyspark`).
-- **`tests/pipeline/test_silver_helpers.py`:** Unit test thuần Python kiểm tra hằng số tầng Silver (bảng bỏ dấu tiếng Bồ gồm `º`/`ª`, 2 danh mục thiếu, sửa 5 typo tiếng Anh, hộp bao Brazil gồm đảo Fernando de Noronha, `TITLE_FORM_LAUNCH_DATE = 2018-04-26`, 27 bang `VALID_BRAZIL_STATES`, `SilverConfig` gồm `max_zip_coord_spread_km`, `SilverRunContext`, `resolve_layer_uri`, `SilverRunReport`, leo thang log level, DQ logging `SUCCESS`/`FAILED`, tham số CLI `--stage` / `--skip-dq-log` / `--max-records-per-file`). Chạy trực tiếp trên CI không cần `pyspark`.
+- **`tests/pipeline/test_config_and_spark_helpers.py`:** Unit test thuần Python kiểm tra cấu hình Spark/S3A Magic Committer, `SPARK_SHUFFLE_PARTITIONS`, tham số PostgreSQL JDBC (`reWriteBatchedInserts`, `fetchsize`), `Settings.lake_uri`, `--reap-stale-minutes`, transaction đơn ghi batch DQ (`complete_pipeline_run`, `finalize_dq_run`, `record_dq_failure`, `make_dq_check`), tách **UTF-8 BOM**, schema contract (`EXPECTED_COLUMNS`), formatter pretty/JSON và bảng ASCII. Chạy rất nhanh trên máy cục bộ và trực tiếp trên GitHub Actions CI (không cần cài `pyspark`).
+- **`tests/pipeline/test_silver_helpers.py`:** Unit test thuần Python kiểm tra hằng số tầng Silver (bảng bỏ dấu tiếng Bồ gồm `º`/`ª`, 2 danh mục thiếu, sửa 5 typo tiếng Anh, hộp bao Brazil gồm đảo Fernando de Noronha, `TITLE_FORM_LAUNCH_DATE = 2018-04-26`, 27 bang `VALID_BRAZIL_STATES`, `SilverConfig` gồm `max_zip_coord_spread_km`, `SilverRunContext` (`Settings.lake_uri`), `SilverRunReport`, leo thang log level, DQ logging `SUCCESS`/`FAILED`, tham số CLI `--stage` / `--skip-dq-log` / `--max-records-per-file`). Chạy trực tiếp trên CI không cần `pyspark`.
 - **`tests/pipeline/test_bronze_ingest.py`:** Integration test chạy **PySpark thật** trên bộ CSV giả lập tạo động trong `tmp_path` (nạp batch song song đủ 9 bảng, bóc BOM, giữ xuống dòng `order_reviews`, giữ nguyên chuỗi thô `"BAD_PRICE"`, mặc định fail-fast khi gặp dòng lỗi và `--allow-corrupt` lưu vào `_corrupt_record`, kiểm tra CLI `run_all.main()` mặc định fail khi có dòng lỗi, cột lineage, và streaming `availableNow` kiểm tra trước khi ghi qua `foreachBatch`). Không phụ thuộc `.env`, MinIO hay PostgreSQL.
 - **`tests/pipeline/test_silver_clean.py`:** Integration test chạy **PySpark thật** (bật Spark 4 ANSI mode) kiểm tra toàn bộ 8 bảng Silver, quarantine `_corrupt_record` và NULL-PK, cờ orphan FK liên bảng, `coord_spread_km` / `has_wide_coord_spread` / `has_multi_state_zip`, `has_state_zip_mismatch` (không rò rỉ cột tạm `_geo_*`), chuẩn hóa tên thành phố (email/URL, `-<UF>`, mã bang đơn lẻ), `is_post_title_form_launch` theo `review_answer_ts >= 2018-04-26`, `is_installment_interest_overpay` yêu cầu `max_installments > 1` so với `has_payment_mismatch`, lỗi schema contract, vòng đời DQ `RUNNING` → `FAILED` khi crash giữa chừng, tương thích ngược khi Bronze không có `_corrupt_record`, chế độ `--on-corrupt fail`, khử trùng PK, không join fan-out, tính giao trễ theo `DATE`, `payment_sequential` thiếu số `1`, `review_id` dùng chung/mượn và tính idempotent khi chạy lại.
 - **`tests/pipeline/test_gold_signals.py`:** Integration test chạy **PySpark thật** trên dữ liệu giả lập, kiểm tra 15 signal Gold, các cột phụ mới, kiểm tra DQ P0/P1 (`evaluate_gold_dq`), thứ tự cột `GOLD_TABLE_COLUMNS` và việc không dùng dữ liệu sau ngày mốc (đơn giao muộn hơn, đánh giá trả lời muộn hơn).

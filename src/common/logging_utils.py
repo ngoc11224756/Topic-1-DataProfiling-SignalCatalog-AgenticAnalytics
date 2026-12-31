@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import logging
 import os
+import signal
 import sys
+import threading
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import datetime, timezone
 from typing import Any
 
 _LOG_FORMAT = "%(asctime)s %(levelname)-7s [%(short_name)s] %(message)s"
 _DATE_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+_LOG_CONTEXT: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
+    "_LOG_CONTEXT",
+    default={},
+)
+_JSON_CORE_KEYS: frozenset[str] = frozenset({"ts", "level", "logger", "msg", "exc"})
 
 _NOISY_LOGGERS: tuple[str, ...] = (
     "py4j",
@@ -75,10 +84,32 @@ class PrettyConsoleFormatter(logging.Formatter):
         msg = record.getMessage()
         if record.levelno >= logging.ERROR:
             msg = f"{color}{msg}{_ANSI_RESET}"
-        line = f"{_ANSI_DIM}{ts}{_ANSI_RESET} {level} {_ANSI_DIM}[{record.short_name}]{_ANSI_RESET} {msg}"
+        line = (
+            f"{_ANSI_DIM}{ts}{_ANSI_RESET} {level} "
+            f"{_ANSI_DIM}[{record.short_name}]{_ANSI_RESET} {msg}"
+        )
         if record.exc_info:
             line = f"{line}\n{self.formatException(record.exc_info)}"
+        if record.stack_info:
+            line = f"{line}\n{self.formatStack(record.stack_info)}"
         return line
+
+
+def get_log_context() -> dict[str, Any]:
+    """Return a shallow copy of the current structured logging context."""
+    return dict(_LOG_CONTEXT.get())
+
+
+@contextlib.contextmanager
+def bind_log_context(**fields: Any) -> Iterator[None]:
+    """Bind structured key-value fields into the current context for JSON log output."""
+    merged = dict(_LOG_CONTEXT.get())
+    merged.update(fields)
+    token = _LOG_CONTEXT.set(merged)
+    try:
+        yield
+    finally:
+        _LOG_CONTEXT.reset(token)
 
 
 class JsonLogFormatter(logging.Formatter):
@@ -97,6 +128,16 @@ class JsonLogFormatter(logging.Formatter):
         }
         if record.exc_info:
             payload["exc"] = self.formatException(record.exc_info)
+
+        extra_fields: dict[str, Any] = get_log_context()
+        record_fields = getattr(record, "fields", None)
+        if isinstance(record_fields, dict):
+            extra_fields.update(record_fields)
+
+        for key, value in extra_fields.items():
+            if key not in _JSON_CORE_KEYS:
+                payload[key] = value
+
         return json.dumps(payload, ensure_ascii=False)
 
 
@@ -135,6 +176,19 @@ def configure_logging(
 def get_logger(name: str) -> logging.Logger:
     """Return a module-scoped logger."""
     return logging.getLogger(name)
+
+
+def install_sigterm_handler(component: str = "Pipeline") -> None:
+    """Register a main-thread SIGTERM handler that logs cleanly and exits with code 143."""
+    if not (hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread()):
+        return
+    logger = get_logger(__name__)
+
+    def _handle_sigterm(signum: int, _frame: Any) -> None:
+        logger.warning("[%s] Received signal %d (SIGTERM); exiting cleanly.", component, signum)
+        raise SystemExit(143)
+
+    signal.signal(signal.SIGTERM, _handle_sigterm)
 
 
 def generate_run_id(prefix: str = "run") -> str:

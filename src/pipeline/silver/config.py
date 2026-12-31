@@ -157,29 +157,6 @@ class SilverRunReport:
     def row_counts(self) -> dict[str, int]:
         return {name: stats.output_rows for name, stats in self.tables.items()}
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "run_id": self.run_id,
-            "dataset_version": self.dataset_version,
-            "bronze_base_uri": self.bronze_base_uri,
-            "silver_base_uri": self.silver_base_uri,
-            "total_elapsed_s": round(self.total_elapsed_s, 3),
-            "tables": {name: stats.to_dict() for name, stats in self.tables.items()},
-        }
-
-
-def resolve_layer_uri(
-    layer: str,
-    table: str,
-    dataset_version: str,
-    settings: Settings,
-    base_uri: str | None = None,
-) -> str:
-    """Resolve the Parquet URI for a table, honoring an optional base URI override."""
-    if base_uri:
-        return f"{base_uri.rstrip('/')}/{table}"
-    return settings.lake_uri(layer, table, dataset_version=dataset_version)
-
 
 @dataclass(frozen=True)
 class SilverRunContext:
@@ -195,24 +172,34 @@ class SilverRunContext:
 
     @property
     def resolved_bronze_base(self) -> str:
-        if self.bronze_base_uri:
-            return self.bronze_base_uri.rstrip("/")
-        return f"s3a://{self.settings.minio_bucket}/bronze/{self.dataset_version}"
+        return self.settings.layer_root(
+            "bronze",
+            dataset_version=self.dataset_version,
+            base_uri=self.bronze_base_uri,
+        )
 
     @property
     def resolved_silver_base(self) -> str:
-        if self.silver_base_uri:
-            return self.silver_base_uri.rstrip("/")
-        return f"s3a://{self.settings.minio_bucket}/silver/{self.dataset_version}"
+        return self.settings.layer_root(
+            "silver",
+            dataset_version=self.dataset_version,
+            base_uri=self.silver_base_uri,
+        )
 
     def bronze_uri(self, table: str) -> str:
-        return resolve_layer_uri(
-            "bronze", table, self.dataset_version, self.settings, base_uri=self.bronze_base_uri
+        return self.settings.lake_uri(
+            "bronze",
+            table,
+            dataset_version=self.dataset_version,
+            base_uri=self.bronze_base_uri,
         )
 
     def silver_uri(self, table: str) -> str:
-        return resolve_layer_uri(
-            "silver", table, self.dataset_version, self.settings, base_uri=self.silver_base_uri
+        return self.settings.lake_uri(
+            "silver",
+            table,
+            dataset_version=self.dataset_version,
+            base_uri=self.silver_base_uri,
         )
 
     def quarantine_uri(self, table: str) -> str:
@@ -220,13 +207,3 @@ class SilverRunContext:
 
     def null_pk_quarantine_uri(self, table: str) -> str:
         return f"{self.resolved_silver_base}/{QUARANTINE_PREFIX}/{table}_null_pk"
-
-
-def canonicalize_category_en(raw_en: str | None) -> str | None:
-    """Normalize an English category name and fix known dataset typos."""
-    if raw_en is None:
-        return None
-    cleaned = raw_en.strip().lower()
-    if not cleaned:
-        return None
-    return CATEGORY_EN_TYPO_FIXES.get(cleaned, cleaned)

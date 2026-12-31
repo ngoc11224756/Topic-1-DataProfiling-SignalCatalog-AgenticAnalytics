@@ -59,6 +59,7 @@ def run_silver(
     silver_config: SilverConfig | None = None,
     log_dq: bool = False,
     run_id: str | None = None,
+    as_of_date: str | None = None,
 ) -> SilverRunReport:
     """Transform all 9 Bronze Parquet tables into 8 canonical Silver Parquet tables."""
     silver_cfg = silver_config or SilverConfig(
@@ -106,6 +107,7 @@ def run_silver(
             run_id=ctx.run_id,
             dataset_version=ctx.dataset_version,
             settings=cfg,
+            as_of_date=as_of_date,
         )
         dq_run_started = True
 
@@ -183,7 +185,7 @@ def run_silver(
         if dq_run_started:
             complete_silver_dq_run(report, settings=cfg)
             dq_run_started = False
-    except Exception as exc:
+    except BaseException as exc:
         if dq_run_started:
             fail_silver_dq_run(
                 run_id=ctx.run_id,
