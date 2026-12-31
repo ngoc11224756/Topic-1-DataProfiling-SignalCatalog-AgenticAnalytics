@@ -18,6 +18,12 @@ from src.pipeline.gold_signals import (
     VALID_REGION_LATE_RISKS,
     VALID_SECTORS,
 )
+from src.pipeline.silver.config import (
+    BRAZIL_LAT_MAX,
+    BRAZIL_LAT_MIN,
+    BRAZIL_LNG_MAX,
+    BRAZIL_LNG_MIN,
+)
 
 PSI_LIMIT = 0.10  # qua từng tháng, signal ổn định chỉ đổi tối đa khoảng 0,03
 MINOR_SHARE = 0.001  # lỗi P1 ở Silver được phép tăng tối đa 0,1% số dòng
@@ -189,7 +195,10 @@ _ITEM_TOTAL = (
     "GROUP BY order_id) i USING (order_id)"
 )
 _ORPHAN = "has_orphan_order OR has_orphan_product OR has_orphan_seller"
-_IN_BRAZIL = "lat BETWEEN -34 AND 6 AND lng BETWEEN -74 AND -28"
+_IN_BRAZIL = (
+    f"lat BETWEEN {BRAZIL_LAT_MIN} AND {BRAZIL_LAT_MAX} "
+    f"AND lng BETWEEN {BRAZIL_LNG_MIN} AND {BRAZIL_LNG_MAX}"
+)
 
 SILVER_RULES: tuple[SilverRule, ...] = (
     SilverRule(
